@@ -6,7 +6,13 @@
 - A separate Compose file that runs the application with PostgreSQL, Redis, and persistent product-image storage.
 - GitHub Actions checks for backend tests, frontend lint/type-check, and both production container builds.
 
-Pull requests and normal pushes run checks and build containers without AWS access. The workflow also has an explicitly manual test-deployment path; it runs only when `deploy_test` is selected on `main` and the AWS setup in [aws-test-deployment.md](aws-test-deployment.md) is complete.
+Pull requests and normal pushes run checks and build containers without
+deployment credentials. The selected hosted deployment is Railway for the
+backend and Netlify for the frontend; follow
+[railway-netlify-deployment.md](railway-netlify-deployment.md).
+
+The workflow still contains a manually triggered AWS test-deployment job. It
+does not deploy to Railway or Netlify; do not select it for the current setup.
 
 ## GitHub Actions
 
@@ -46,10 +52,18 @@ docker compose -f infrastructure/docker/compose/docker-compose.app.yml down
 
 To delete the local test database and uploaded images too, use `down --volumes`; this permanently deletes those local test data volumes.
 
-## AWS test deployment caveats
+## Deployment notes
 
-The local Compose setup is for validation and is not the public deployment. The AWS test uses a separate Compose file with Caddy/TLS and is described in [aws-test-deployment.md](aws-test-deployment.md).
+The local Compose setup is for validation and is not the hosted deployment.
+The old AWS single-instance pilot guide is retained for reference at
+[aws-test-deployment.md](aws-test-deployment.md), but it is not the current
+deployment plan.
 
-Frontend API URL and Content Security Policy are embedded when the frontend image is built. Build that image with the public HTTPS API URL that browsers will reach. Backend CORS must use the exact frontend origin. Both PostgreSQL and Redis are private to the Compose network and have no published host ports.
+The frontend API URL and Content Security Policy are embedded at build time.
+Set `NEXT_PUBLIC_API_BASE_URL` in Netlify to the public Railway API origin
+before deploying. Set the backend `CORS_ALLOWED_ORIGINS` to the exact Netlify
+site origin.
 
-The backend's public health endpoint returns only status; detailed health output is disabled. Product images and database data persist on the EC2 instance and still need backups if they matter.
+The backend's public health endpoint returns only status; detailed health
+output is disabled. Railway database backups and persistent product-image
+storage must be configured separately.

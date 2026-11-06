@@ -54,7 +54,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         try {
             email = jwtService.extractUsername(token);
         } catch (Exception exception) {
-            logger.warn("JWT rejected while extracting username: {}", exception.getMessage());
+            logger.debug("JWT rejected while extracting username");
             filterChain.doFilter(request, response);
             return;
         }
@@ -81,11 +81,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                 SecurityContextHolder.getContext()
                         .setAuthentication(authentication);
-                logger.info("JWT authenticated user {} with authorities {}",
-                    email, userDetails.getAuthorities());
             } else {
-                logger.warn("JWT rejected for user {}: account is disabled or token is invalid or expired",
-                        email);
+                logger.debug("JWT rejected: account is disabled or token is invalid or expired");
             }
         }
 

@@ -21,6 +21,12 @@ class JwtServiceTest {
     }
 
     @Test
+    void rejectsNonPositiveTokenExpiration() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new JwtService("x".repeat(64), 0));
+    }
+
+    @Test
     void accepts64ByteSecretAndValidatesGeneratedToken() {
         JwtService service = new JwtService("x".repeat(64), 60_000);
         UserDetails user = User.withUsername("customer@example.com")

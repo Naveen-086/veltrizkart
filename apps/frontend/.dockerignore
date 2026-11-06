@@ -6,3 +6,6 @@ node_modules
 !.env.example
 coverage
 *.log
+AGENTS.md
+create-admin.js
+update-pwd.js

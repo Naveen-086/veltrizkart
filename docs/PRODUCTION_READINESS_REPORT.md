@@ -1,5 +1,56 @@
 # VeltrizKart Production-Readiness Audit
 
+## Current working-tree verification
+
+**Release status: NOT READY for real customers or production payments.**
+
+This update supplements the historical audit below. Hardening changes are
+local and have not been deployed. The selected hosting plan is Railway for the
+backend and Netlify for the frontend; neither deployment has been run yet.
+
+### Changes and checks completed
+
+- Added a fail-closed production Spring profile, secure initial-admin bootstrap,
+  safer JWT diagnostics, bounded database pooling, health probes, and graceful
+  shutdown.
+- Upgraded the frontend toolchain and production container to Node 24; fixed
+  the `/products` prerender failure by adding the required Suspense boundary.
+- Added tests for production administrator bootstrap and JWT expiration
+  validation.
+- `mvn -B test`: 101 tests passed against isolated PostgreSQL and Redis.
+- Production-profile Spring context startup passed using isolated services and
+  dummy test configuration.
+- Frontend production build, type-check, and both Docker image builds passed.
+  Production-container smoke checks returned HTTP 200 for `/products` and
+  `/actuator/health`.
+- ESLint completed with 0 errors and 212 warnings. The build warns that React
+  18 support is deprecated in Next.js 16; plan a React 19 upgrade before moving
+  to Next.js 17.
+- `npm audit --omit=dev --audit-level=high` found no production dependency
+  vulnerabilities. The full dependency tree still has 8 moderate findings in
+  development tooling; no high/critical findings were reported.
+- AWS Compose interpolation and `git diff --check` passed.
+
+### Remaining launch blockers
+
+- Authenticated customer, seller, admin, and courier workflows are not fully
+  tested. Cashfree sandbox checkout/refund/payout and real email delivery were
+  not exercised.
+- No Railway or Netlify deployment was performed. Backups, restore, rollback,
+  monitoring, load/capacity, and production credential configuration remain
+  unverified.
+- Product images are still stored on the backend filesystem. Configure a
+  persistent Railway volume for the pilot, and move to object storage before
+  scaling the backend to multiple instances.
+- Review the working tree before committing. Local untracked credential-helper
+  and scratch files remain excluded from deployment; do not stage them or any
+  `.env` file.
+
+## Historical audit snapshot
+
+The following sections preserve the earlier audit findings and are superseded
+where they conflict with the current verification update above.
+
 ## Executive summary
 
 **Release status: NOT READY for Version 1 production deployment.**
@@ -17,7 +68,8 @@ records were created.
 
 ## Scope and limitations
 
-- The application is a Next.js 13 frontend and Spring Boot 4 modular monolith.
+- The application is a Next.js 16.4.5 frontend (React 18.3.1) and Spring Boot 4
+  modular monolith.
 - The implemented payment gateway is Cashfree, not Razorpay as named in parts of
   the audit request.
 - The repository was already dirty at the start of the audit: `.env.example` was
@@ -44,9 +96,10 @@ Browser
                  ├─ SMTP/Brevo outbound email
                  └─ Local filesystem product-image storage
 
-Deployment observed:
-  ├─ Netlify frontend configuration
-  └─ Docker Compose: PostgreSQL and Redis only
+Deployment configurations observed:
+  ├─ Local Docker Compose: frontend, backend, PostgreSQL, and Redis
+  ├─ AWS pilot Compose: frontend, backend, PostgreSQL, Redis, and Caddy
+  └─ Netlify configuration exists but has not been validated as a release path
 ```
 
 The backend is organized as a modular monolith covering auth/security, users,

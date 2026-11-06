@@ -1,4 +1,9 @@
-# AWS test deployment (console-first)
+# AWS single-EC2 pilot deployment (console-first)
+
+> **This is no longer the selected deployment path.** The current target is
+> Railway for the backend and Netlify for the frontend; use
+> [railway-netlify-deployment.md](railway-netlify-deployment.md) instead. Do not
+> run the AWS workflow unless you intentionally switch back to that pilot.
 
 ## Status and architecture
 
@@ -10,23 +15,42 @@ The deployment workflow is implemented but has **not** been run against AWS. It 
 - GitHub Actions OIDC to push images and Systems Manager (SSM) Run Command to deploy them. No long-lived AWS access key is stored in GitHub.
 - One SSM Parameter Store `SecureString` for the application environment. It is read only by the EC2 instance role.
 
-This is a low-traffic test topology, not highly available or production-hardened. PostgreSQL, Redis, images, and TLS certificates live on the instance's Docker volumes. Back up any data you want to keep.
+This is a **pilot/test topology, not a production-ready architecture**. It has a
+single point of failure and no verified backup/restore or rollback. PostgreSQL,
+Redis, product images, and TLS certificates live on the instance's Docker
+volumes; loss or corruption of the instance/volume can lose application data.
+Use test data only until recovery has been rehearsed.
 
 No S3 bucket is required for this setup. Product images stay on the EC2 instance's Docker volume.
+
+Do not use the AWS root user's access keys or store AWS credentials in GitHub.
+Use the root account only for initial account administration; the EC2 instance
+role and GitHub OIDC role below provide scoped access without long-lived keys.
 
 ## Important cost limits
 
 Create a **$5 monthly AWS Budgets cost budget** before launching anything, with actual-cost notifications at 80% and 100%, and a forecast notification at 100%. Send alerts to an email you monitor. A budget is an alert, not a spending cap; AWS says cost data and notifications can be delayed. The $200 credit balance does not guarantee every resource or usage is free.
 
-EC2, its EBS volume, public IPv4, ECR image storage, data transfer, and any retained snapshots may incur charges. Avoid NAT Gateways and load balancers for this test. Check the Billing console during the test and terminate/delete resources when done.
+EC2, its EBS volume, public IPv4, ECR image storage, data transfer, and any
+retained snapshots may incur charges. Credits are temporary and do not make a
+service free. Use the AWS Pricing Calculator for the selected region and
+instance before launch. Avoid NAT Gateways and load balancers for this pilot.
+Check the Billing console during the test and terminate/delete resources when
+done. A very small instance may run out of memory while Next.js, Spring Boot,
+PostgreSQL, and Redis are running together; size it based on observed memory
+use, not on a free-tier label.
 
 ## One-time setup in the AWS console
 
 Use the AWS region selector to choose **Asia Pacific (Mumbai), `ap-south-1`** for every AWS resource below.
 
-### 1. Push the repository to GitHub
+### 1. Review and push the intended repository changes
 
-The local checkout currently has no GitHub `origin` configured. Create or select the GitHub repository, push the `main` branch, and confirm the Actions tab shows the CI workflow. Do not add application secrets to Git or GitHub Actions logs.
+The repository is connected to GitHub. Review `git status` and stage only the
+intended application and deployment files; do not stage `.env` files, local
+credential helpers, or scratch files. Push the reviewed `main` branch and
+confirm the Actions tab shows the CI workflow. Never add application secrets to
+Git or GitHub Actions logs.
 
 ### 2. Create the HTTPS name
 
@@ -110,6 +134,8 @@ DATABASE_PASSWORD=<strong random alphanumeric password>
 JWT_SECRET=<at least 64 random characters>
 PUBLIC_APP_URL=https://your-choice.duckdns.org
 DUCKDNS_DOMAIN=your-choice.duckdns.org
+INITIAL_ADMIN_EMAIL=<your-admin-email>
+INITIAL_ADMIN_PASSWORD=<unique password of 16-72 UTF-8 bytes>
 CASHFREE_ENVIRONMENT=sandbox
 CASHFREE_API_URL=https://sandbox.cashfree.com
 CASHFREE_PAYOUT_ENVIRONMENT=sandbox
@@ -119,7 +145,13 @@ SMTP_AUTH=true
 SMTP_STARTTLS=true
 ```
 
-Add Cashfree sandbox, SMTP, and Geoapify values only if you intend to test those integrations. Do not use live payment or payout credentials for this test. Use a password manager to generate the database password and JWT secret. Never paste these values into chat or commit them.
+Add Cashfree sandbox, SMTP, and Geoapify values only if you intend to test
+those integrations. Do not use live payment or payout credentials for this
+pilot. Use a password manager to generate the database password, JWT secret,
+and initial admin password. Never paste these values into chat or commit them.
+After the first successful startup, verify the new administrator can sign in,
+then remove `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` from the SSM
+parameter and restart/redeploy. Do not reuse the seeded default admin account.
 
 ### 6. Create the GitHub OIDC provider and deploy role
 
@@ -205,7 +237,12 @@ Do not grant administrator access. The GitHub OIDC design follows [GitHub's AWS 
 
 ### 7. Launch the EC2 instance
 
-Use an AWS Ubuntu Server 24.04 LTS AMI, a `t3.small` or larger test instance, a 20 GB `gp3` root volume, and the EC2 role above. Confirm Session Manager shows the instance as online after it starts. Ubuntu AWS AMIs generally include SSM Agent; see [AWS's supported preinstalled-agent AMIs](https://docs.aws.amazon.com/systems-manager/latest/userguide/ami-preinstalled-agent.html).
+Use an AWS Ubuntu Server 24.04 LTS AMI, a 20 GB `gp3` root volume, and the EC2
+role above. A `t3.small` may be memory-constrained for this all-in-one stack;
+choose an instance size that the budget allows and verify memory/CPU during the
+pilot. Confirm Session Manager shows the instance as online after it starts.
+Ubuntu AWS AMIs generally include SSM Agent; see [AWS's supported preinstalled-agent
+AMIs](https://docs.aws.amazon.com/systems-manager/latest/userguide/ami-preinstalled-agent.html).
 
 Configure the security group with inbound TCP 80 and 443 only. Do not expose database, Redis, or backend ports. Attach the instance role rather than using access keys. Add this user data during launch to install Docker and Compose:
 
@@ -244,7 +281,26 @@ No AWS access-key secrets are required by the workflow.
 4. Caddy requests a public TLS certificate. Open `PUBLIC_APP_URL` after DNS has propagated. If the certificate is not ready yet, check the Caddy service logs in Systems Manager or the EC2 console.
 5. Test the marketplace with test accounts and Cashfree sandbox only. The public backend health details remain hidden.
 
-Normal pushes and pull requests never receive AWS OIDC permissions and never deploy. The deployment job requires a manual dispatch, `deploy_test=true`, the `main` branch, and successful CI jobs.
+Normal pushes and pull requests never receive AWS OIDC permissions and never
+deploy. The deployment job requires a manual dispatch, `deploy_test=true`, the
+`main` branch, and successful CI jobs.
+
+## Before any real production launch
+
+The single-instance pilot above must not be used as evidence that the service is
+production-ready. Before handling real customers or payments:
+
+1. Move PostgreSQL to a managed, backed-up database and rehearse a restore.
+2. Move product images to durable object storage (the current application uses
+   the EC2-local Docker volume; S3 integration is not configured).
+3. Decide on high availability, monitoring/alerts, patching, incident response,
+   and a tested rollback/recovery plan.
+4. Complete authenticated end-to-end customer, seller, admin, and courier
+   tests, and approved Cashfree sandbox payment/refund/payout tests.
+5. Configure verified production email and payment credentials via a secret
+   manager, validate production CORS/DNS/HTTPS, and complete a security review.
+6. Confirm the full recurring cost with the AWS Pricing Calculator. A resilient
+   production setup is not guaranteed to fit a free tier or credits.
 
 ## Cleanup after the test
 

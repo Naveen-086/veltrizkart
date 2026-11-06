@@ -27,6 +27,9 @@ public class JwtService {
             throw new IllegalArgumentException(
                     "JWT_SECRET must be configured with at least 64 bytes of random data");
         }
+        if (expirationMs <= 0) {
+            throw new IllegalArgumentException("JWT_EXPIRATION_MS must be greater than zero");
+        }
 
         this.secretKey = Keys.hmacShaKeyFor(
                 secret.getBytes(StandardCharsets.UTF_8)
