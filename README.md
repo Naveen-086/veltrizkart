@@ -4,6 +4,13 @@
 
 ---
 
+## Deployment and CI
+
+The Docker-based local test stack and GitHub Actions checks are documented in
+[docs/deployment/github-actions-ci.md](docs/deployment/github-actions-ci.md).
+The AWS test deployment setup is documented in
+[docs/deployment/aws-test-deployment.md](docs/deployment/aws-test-deployment.md).
+
 ## 1. Overview
 
 VeltrizKart is a modern marketplace platform that connects customers with selected and verified local shops.

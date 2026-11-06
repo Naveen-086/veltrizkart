@@ -1,0 +1,3 @@
+INSERT INTO roles (name)
+VALUES ('SELLER')
+ON CONFLICT (name) DO NOTHING;

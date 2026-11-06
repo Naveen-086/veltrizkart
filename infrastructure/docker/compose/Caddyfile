@@ -1,0 +1,12 @@
+{$DUCKDNS_DOMAIN} {
+	encode zstd gzip
+
+	@backend path /api /api/* /uploads /uploads/*
+	handle @backend {
+		reverse_proxy backend:8081
+	}
+
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

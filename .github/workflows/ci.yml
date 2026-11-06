@@ -1,0 +1,237 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+    inputs:
+      deploy_test:
+        description: Deploy the tested commit to the AWS test instance
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.deploy_test && 'deploy' || 'checks' }}
+  cancel-in-progress: ${{ !(github.event_name == 'workflow_dispatch' && inputs.deploy_test) }}
+
+jobs:
+  backend-tests:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: veltrizkart
+          POSTGRES_USER: veltrizkart
+          POSTGRES_PASSWORD: ci-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U veltrizkart -d veltrizkart"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7.4
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      JWT_SECRET: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      DATABASE_URL: jdbc:postgresql://localhost:5432/veltrizkart?options=-c%20TimeZone=Asia/Kolkata
+      DATABASE_USERNAME: veltrizkart
+      DATABASE_PASSWORD: ci-test-password
+      SPRING_DATASOURCE_PASSWORD: ci-test-password
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: services/backend/pom.xml
+      - name: Run backend tests
+        run: mvn -B -f services/backend/pom.xml test
+
+  frontend-checks:
+    name: Frontend lint and type check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+
+  container-builds:
+    name: Build application containers
+    runs-on: ubuntu-latest
+    needs: [backend-tests, frontend-checks]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: services/backend
+          file: services/backend/Dockerfile
+          push: false
+          tags: veltrizkart-backend:ci
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/frontend
+          file: apps/frontend/Dockerfile
+          push: false
+          tags: veltrizkart-frontend:ci
+          build-args: |
+            NEXT_PUBLIC_API_BASE_URL=http://localhost:8081
+            NEXT_PUBLIC_APP_URL=http://localhost:3000
+
+  deploy-test:
+    name: Deploy test environment
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_test && github.ref == 'refs/heads/main'
+    needs: [backend-tests, frontend-checks, container-builds]
+    runs-on: ubuntu-latest
+    environment: test
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      ECR_REGISTRY: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com
+      EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      PUBLIC_APP_URL: ${{ vars.PUBLIC_APP_URL }}
+      SSM_APP_CONFIG_PARAMETER: ${{ vars.SSM_APP_CONFIG_PARAMETER }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: services/backend
+          file: services/backend/Dockerfile
+          push: true
+          tags: ${{ env.ECR_REGISTRY }}/veltrizkart-backend:${{ github.sha }}
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/frontend
+          file: apps/frontend/Dockerfile
+          push: true
+          tags: ${{ env.ECR_REGISTRY }}/veltrizkart-frontend:${{ github.sha }}
+          build-args: |
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.PUBLIC_APP_URL }}
+            NEXT_PUBLIC_APP_URL=${{ vars.PUBLIC_APP_URL }}
+      - name: Deploy through AWS Systems Manager
+        id: deploy
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import shlex
+          from pathlib import Path
+
+          files = [
+              ("infrastructure/docker/compose/docker-compose.aws.yml", "/opt/veltrizkart/docker-compose.aws.yml"),
+              ("infrastructure/docker/compose/Caddyfile", "/opt/veltrizkart/Caddyfile"),
+              ("scripts/deploy-ec2.sh", "/opt/veltrizkart/deploy-ec2.sh"),
+          ]
+          commands = [
+              "set -eu",
+              "sudo install -d -m 700 /opt/veltrizkart",
+          ]
+          for source, destination in files:
+              encoded = base64.b64encode(Path(source).read_bytes()).decode("ascii")
+              encoded_file = f"{destination}.b64"
+              commands.append(f"sudo install -m 600 /dev/null '{encoded_file}'")
+              for offset in range(0, len(encoded), 3000):
+                  chunk = encoded[offset:offset + 3000]
+                  commands.append(
+                      f"printf '%s' '{chunk}' | sudo tee -a '{encoded_file}' >/dev/null"
+                  )
+              commands.append(
+                  f"base64 --decode '{encoded_file}' | sudo tee '{destination}' >/dev/null"
+              )
+              commands.append(f"sudo rm '{encoded_file}'")
+          commands.extend([
+              "sudo chmod 700 /opt/veltrizkart/deploy-ec2.sh",
+              "sudo /opt/veltrizkart/deploy-ec2.sh "
+              + " ".join(shlex.quote(os.environ[key]) for key in (
+                  "AWS_REGION",
+                  "AWS_ACCOUNT_ID",
+                  "IMAGE_TAG",
+                  "SSM_APP_CONFIG_PARAMETER",
+              )),
+          ])
+          parameter_file = Path(os.environ["RUNNER_TEMP"]) / "ssm-parameters.json"
+          parameter_file.write_text(json.dumps({"commands": commands}), encoding="utf-8")
+          PY
+
+          command_id=$(aws ssm send-command \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "Deploy VeltrizKart test ${IMAGE_TAG}" \
+            --timeout-seconds 600 \
+            --parameters "file://${RUNNER_TEMP}/ssm-parameters.json" \
+            --query 'Command.CommandId' \
+            --output text)
+          echo "SSM command: ${command_id}"
+
+          for attempt in $(seq 1 60); do
+            status=$(aws ssm get-command-invocation \
+              --command-id "$command_id" \
+              --instance-id "$EC2_INSTANCE_ID" \
+              --query Status \
+              --output text 2>/dev/null || true)
+            case "$status" in
+              Success)
+                aws ssm get-command-invocation \
+                  --command-id "$command_id" \
+                  --instance-id "$EC2_INSTANCE_ID" \
+                  --query StandardOutputContent \
+                  --output text
+                exit 0
+                ;;
+              Failed|Cancelled|TimedOut)
+                aws ssm get-command-invocation \
+                  --command-id "$command_id" \
+                  --instance-id "$EC2_INSTANCE_ID" \
+                  --query '{Status:Status,Output:StandardOutputContent,Error:StandardErrorContent}' \
+                  --output json
+                exit 1
+                ;;
+            esac
+            sleep 10
+          done
+          echo "Timed out waiting for the SSM deployment command."
+          exit 1
+      - name: Verify public HTTPS site
+        run: curl --fail --silent --show-error --retry 12 --retry-delay 10 --retry-connrefused "${PUBLIC_APP_URL}/"
