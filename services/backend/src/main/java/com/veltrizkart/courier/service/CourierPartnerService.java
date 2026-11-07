@@ -9,6 +9,8 @@ import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.List;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
@@ -38,6 +40,7 @@ import com.veltrizkart.product.image.service.ProductImageStorage;
 public class CourierPartnerService {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final int MAX_OTP_ATTEMPTS = 5;
+    private static final Logger logger = LoggerFactory.getLogger(CourierPartnerService.class);
 
     private final CourierPartnerRepository partnerRepository;
     private final CourierAssignmentRepository assignmentRepository;
@@ -263,13 +266,18 @@ public class CourierPartnerService {
                 || !partner.getId().equals(assignment.getCourierPartner().getId())) {
             throw new IllegalArgumentException("This delivery is not assigned to your courier account.");
         }
+        Order order = assignment.getOrder();
+        if (assignment.getOutForDeliveryAt() != null) {
+            if (order.getStatus() == Order.OrderStatus.SHIPPED) {
+                order.setStatus(Order.OrderStatus.OUT_FOR_DELIVERY);
+                orderRepository.save(order);
+                notificationService.orderStatusChanged(order, order.getStatus().name(), "SUCCESS");
+            }
+            return;
+        }
         if (assignment.getPickedUpAt() == null) {
             throw new IllegalStateException("Confirm pickup from the seller before marking the order out for delivery.");
         }
-        if (assignment.getOutForDeliveryAt() != null) {
-            throw new IllegalStateException("This order is already out for delivery.");
-        }
-        Order order = assignment.getOrder();
         if (order.getStatus() != Order.OrderStatus.SHIPPED
                 && order.getStatus() != Order.OrderStatus.OUT_FOR_DELIVERY) {
             throw new IllegalStateException("This order is not ready to go out for delivery.");
@@ -350,6 +358,7 @@ public class CourierPartnerService {
             order.setStatus(Order.OrderStatus.DELIVERED);
             orderRepository.save(order);
             notificationService.orderStatusChanged(order, order.getStatus().name(), "SUCCESS");
+            sendDeliveryConfirmation(order);
         }
     }
 
@@ -503,6 +512,40 @@ public class CourierPartnerService {
             throw new IllegalStateException(
                     "Could not email the customer delivery OTP. The order was not marked out for delivery.",
                     exception);
+        }
+    }
+
+    private void sendDeliveryConfirmation(Order order) {
+        if (mailFrom == null || mailFrom.isBlank()) {
+            logger.warn("Product delivery email not sent for order {}: SMTP_FROM is not configured.",
+                    order.getId());
+            return;
+        }
+
+        User customer = order.getUser();
+        String customerName = customer.getFirstName();
+        if (customerName == null || customerName.isBlank()) {
+            customerName = "Customer";
+        }
+
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(mailFrom);
+        message.setTo(customer.getEmail());
+        message.setSubject("Your product has been delivered - VeltrizKart order #" + order.getId());
+        message.setText("""
+                Hello %s,
+
+                Your VeltrizKart order #%d has been successfully delivered.
+
+                If the product is missing, damaged, or not as expected, please contact VeltrizKart support from your account.
+
+                Thank you for shopping with VeltrizKart.
+                """.formatted(customerName, order.getId()));
+        try {
+            mailSender.send(message);
+        } catch (MailException exception) {
+            logger.warn("Product delivery email failed for order {} and customer {}",
+                    order.getId(), customer.getEmail(), exception);
         }
     }
 

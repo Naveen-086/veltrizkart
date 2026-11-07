@@ -13,7 +13,6 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-import com.veltrizkart.product.image.dto.ProductImageRequest;
 import com.veltrizkart.product.image.dto.ProductImageResponse;
 import com.veltrizkart.product.image.dto.ProductImageReviewRequest;
 import com.veltrizkart.product.image.service.ProductImageService;
@@ -28,15 +27,6 @@ public class ProductImageController {
 
     public ProductImageController(ProductImageService imageService) {
         this.imageService = imageService;
-    }
-
-    @PostMapping("/seller/{productId}")
-    public ResponseEntity<ProductImageResponse> add(
-            Authentication authentication,
-            @PathVariable Long productId,
-            @Valid @RequestBody ProductImageRequest request) {
-        return ResponseEntity.status(201)
-                .body(imageService.add(authentication.getName(), productId, request));
     }
 
     @PostMapping("/seller/{productId}/upload")
@@ -75,20 +65,9 @@ public class ProductImageController {
     }
 
     @org.springframework.web.bind.annotation.DeleteMapping("/admin/{id}")
-    public ResponseEntity<Void> deleteImageByAdmin(@PathVariable Long id) {
+    public ResponseEntity<Void> deleteImageByAdmin(@PathVariable Long id) throws java.io.IOException {
         imageService.deleteImageByAdmin(id);
         return ResponseEntity.noContent().build();
     }
 
-    /**
-     * Admin direct image upload — image is immediately approved (VERIFIED status)
-     * so it shows on the product page without needing a separate approval step.
-     */
-    @PostMapping("/admin/{productId}")
-    public ResponseEntity<ProductImageResponse> addByAdmin(
-            @PathVariable Long productId,
-            @Valid @RequestBody ProductImageRequest request) {
-        return ResponseEntity.status(201)
-                .body(imageService.addByAdmin(productId, request));
-    }
 }

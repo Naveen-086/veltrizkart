@@ -24,6 +24,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     Optional<Product> findByIdAndSellerId(Long id, Long sellerId);
 
+    Optional<Product> findBySlugAndSellerId(String slug, Long sellerId);
+
     Optional<Product> findByIdAndStatusAndActiveTrue(Long id,
             ProductStatus status);
 

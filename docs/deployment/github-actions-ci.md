@@ -34,6 +34,15 @@ Set the following values in `.env` for the Compose application:
 - `NEXT_PUBLIC_API_BASE_URL` (for local testing, `http://localhost:8081`)
 - `NEXT_PUBLIC_APP_URL` (for local testing, `http://localhost:3000`)
 
+By default, Compose creates a separate local PostgreSQL volume. To use an
+existing PostgreSQL container on Docker Desktop, set `DATABASE_URL` to
+`jdbc:postgresql://host.docker.internal:5432/veltrizkart?options=-c%20TimeZone=Asia/Kolkata`
+and set `DATABASE_USERNAME` and `DATABASE_PASSWORD` to that database's
+credentials. Keep these values in the ignored local `.env` file, not in Git.
+Local product-image files are stored under
+`services/backend/uploads/product-images` and mounted into the backend
+container, so images from an existing local database remain available.
+
 Then start and inspect the stack:
 
 ```powershell

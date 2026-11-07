@@ -1,8 +1,10 @@
 package com.veltrizkart.seller.service;
 
 import java.math.BigDecimal;
+import java.net.URI;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -53,12 +55,12 @@ public class CashfreePayoutService {
             @Value("${cashfree.payout.api-url:}") String configuredApiUrl) {
         this.clientId = clientId;
         this.clientSecret = clientSecret;
-        this.environment = environment;
-        String baseUrl = configuredApiUrl == null || configuredApiUrl.isBlank()
-                ? ("production".equalsIgnoreCase(environment)
-                    ? "https://api.cashfree.com/payout"
-                    : "https://sandbox.cashfree.com/payout")
-                : configuredApiUrl;
+        this.environment = environment == null ? "" : environment.trim().toLowerCase(Locale.ROOT);
+        if ("production".equals(this.environment)
+                && (clientId == null || clientId.isBlank() || clientSecret == null || clientSecret.isBlank())) {
+            throw new IllegalStateException("Cashfree production Payouts credentials must be configured");
+        }
+        String baseUrl = resolveApiUrl(configuredApiUrl, this.environment);
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(5));
         requestFactory.setReadTimeout(Duration.ofSeconds(20));
@@ -66,6 +68,31 @@ public class CashfreePayoutService {
                 .baseUrl(baseUrl.replaceAll("/+$", ""))
                 .requestFactory(requestFactory)
                 .build();
+    }
+
+    private static String resolveApiUrl(String configuredApiUrl, String environment) {
+        if (!"sandbox".equals(environment) && !"production".equals(environment)) {
+            throw new IllegalArgumentException("Cashfree Payouts environment must be sandbox or production");
+        }
+        String expectedHost = "production".equals(environment)
+                ? "api.cashfree.com"
+                : "sandbox.cashfree.com";
+        String apiUrl = configuredApiUrl == null || configuredApiUrl.isBlank()
+                ? "https://" + expectedHost + "/payout"
+                : configuredApiUrl.trim().replaceAll("/+$", "");
+        URI uri = URI.create(apiUrl);
+        if (!"https".equalsIgnoreCase(uri.getScheme())
+                || !expectedHost.equalsIgnoreCase(uri.getHost())
+                || (uri.getPort() != -1 && uri.getPort() != 443)
+                || uri.getUserInfo() != null
+                || !"/payout".equals(uri.getRawPath())
+                || uri.getRawQuery() != null
+                || uri.getRawFragment() != null) {
+            throw new IllegalArgumentException(
+                    "Cashfree Payouts API URL must use https://" + expectedHost
+                            + "/payout for the configured environment");
+        }
+        return apiUrl;
     }
 
     public void validateConfiguration() {

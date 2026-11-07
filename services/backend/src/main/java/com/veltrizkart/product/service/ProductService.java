@@ -1,6 +1,10 @@
 package com.veltrizkart.product.service;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,8 +15,10 @@ import com.veltrizkart.product.dto.ProductRequest;
 import com.veltrizkart.product.dto.ProductResponse;
 import com.veltrizkart.product.entity.Product;
 import com.veltrizkart.product.entity.Product.ProductStatus;
+import com.veltrizkart.product.image.entity.ProductImage;
 import com.veltrizkart.product.image.entity.ProductImage.ImageStatus;
 import com.veltrizkart.product.image.repository.ProductImageRepository;
+import com.veltrizkart.product.image.service.ProductImageStorage;
 import com.veltrizkart.product.repository.ProductRepository;
 import com.veltrizkart.seller.entity.Seller;
 import com.veltrizkart.seller.entity.Seller.SellerStatus;
@@ -30,6 +36,7 @@ public class ProductService {
     private final CategoryRepository categoryRepository;
     private final UserRepository userRepository;
     private final ProductImageRepository productImageRepository;
+    private final ProductImageStorage productImageStorage;
     private final NotificationService notificationService;
 
     public ProductService(ProductRepository productRepository,
@@ -37,27 +44,50 @@ public class ProductService {
             CategoryRepository categoryRepository,
             UserRepository userRepository,
             ProductImageRepository productImageRepository,
+            ProductImageStorage productImageStorage,
             NotificationService notificationService) {
         this.productRepository = productRepository;
         this.sellerRepository = sellerRepository;
         this.categoryRepository = categoryRepository;
         this.userRepository = userRepository;
         this.productImageRepository = productImageRepository;
+        this.productImageStorage = productImageStorage;
         this.notificationService = notificationService;
     }
 
     @Transactional(readOnly = true)
     public List<ProductResponse> getApprovedProducts() {
-        return productRepository
-                .findByStatusAndActiveTrueOrderByCreatedAtDesc(ProductStatus.APPROVED)
-                .stream().map(this::toResponse).toList();
+        List<Product> products = productRepository
+                .findByStatusAndActiveTrueOrderByCreatedAtDesc(ProductStatus.APPROVED);
+        if (products.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> productIds = products.stream().map(Product::getId).toList();
+        Map<Long, List<ProductImage>> verifiedImagesByProduct = productImageRepository
+                .findByProductIdInAndStatusOrderByCreatedAtAsc(productIds, ImageStatus.VERIFIED)
+                .stream()
+                .collect(Collectors.groupingBy(image -> image.getProduct().getId()));
+
+        List<ProductResponse> approvedProducts = new ArrayList<>();
+        for (Product product : products) {
+            List<ProductImage> verifiedImages = verifiedImagesByProduct.getOrDefault(product.getId(), List.of());
+            if (!verifiedImages.isEmpty()) {
+                approvedProducts.add(toResponse(product, verifiedImages));
+            }
+        }
+        return approvedProducts;
     }
 
     @Transactional(readOnly = true)
     public ProductResponse getApprovedProduct(String slug) {
         Product product = productRepository.findBySlugAndStatusAndActiveTrue(slug, ProductStatus.APPROVED)
                 .orElseThrow(() -> new IllegalArgumentException("Product not found"));
-        return toResponse(product);
+        List<ProductImage> verifiedImages = getVerifiedImages(product);
+        if (verifiedImages.isEmpty()) {
+            throw new IllegalArgumentException("Product not found");
+        }
+        return toResponse(product, verifiedImages);
     }
 
     @Transactional(readOnly = true)
@@ -70,6 +100,10 @@ public class ProductService {
     public ProductResponse create(String email, ProductRequest request) {
         Seller seller = getActiveSeller(email);
         if (productRepository.existsBySlug(request.getSlug())) {
+            Optional<Product> existing = productRepository.findBySlugAndSellerId(request.getSlug(), seller.getId());
+            if (existing.isPresent()) {
+                return toResponse(existing.get());
+            }
             throw new IllegalStateException("Product slug already exists");
         }
 
@@ -94,6 +128,7 @@ public class ProductService {
 
         apply(product, request);
         product.setStatus(ProductStatus.SUBMITTED_FOR_REVIEW);
+        product.setActive(false);
         product.setRejectionReason(null);
         Product saved = productRepository.save(product);
         ProductResponse response = toResponse(saved);
@@ -224,6 +259,12 @@ public class ProductService {
     }
 
     private ProductResponse toResponse(Product product) {
+        return toResponse(product, getVerifiedImages(product));
+    }
+
+    private ProductResponse toResponse(
+            Product product,
+            List<ProductImage> verifiedImages) {
         return new ProductResponse(
                 product.getId(),
                 product.getSeller().getId(),
@@ -235,11 +276,11 @@ public class ProductService {
                 product.getStatus(),
                 product.isActive(),
                 product.getQuantity(),
-                productImageRepository.findByProductIdAndStatusOrderByCreatedAtAsc(product.getId(), ImageStatus.VERIFIED)
-                    .stream()
-                    .map(image -> image.getMarketplaceUrl() != null && !image.getMarketplaceUrl().isBlank()
+                verifiedImages.stream()
+                    .map(image -> productImageStorage.getAccessUrl(
+                        image.getMarketplaceUrl() != null && !image.getMarketplaceUrl().isBlank()
                         ? image.getMarketplaceUrl()
-                        : image.getOriginalUrl())
+                        : image.getOriginalUrl()))
                     .toList(),
                 product.getRejectionReason(),
                 product.getCreatedAt(),
@@ -247,5 +288,10 @@ public class ProductService {
                 product.getCategory().getName(),
                 product.getSeller().getShopName()
         );
+    }
+
+    private List<ProductImage> getVerifiedImages(Product product) {
+        return productImageRepository.findByProductIdAndStatusOrderByCreatedAtAsc(
+                product.getId(), ImageStatus.VERIFIED);
     }
 }

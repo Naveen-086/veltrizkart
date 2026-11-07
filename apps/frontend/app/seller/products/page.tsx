@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Plus, Package, EyeOff, Eye, Trash2, RotateCcw, UploadCloud, X } from 'lucide-react';
+import { Plus, Package, EyeOff, Eye, Trash2, RotateCcw, UploadCloud, X, Pencil } from 'lucide-react';
 import { api } from '@/lib/api';
 import type { Product, Category } from '@/types';
 import { formatPrice, formatDate } from '@/lib/format';
@@ -30,6 +30,8 @@ export default function SellerProductsPage() {
   const [imagePreviews, setImagePreviews] = useState<{ file: File; url: string }[]>([]);
   const [isDraggingImages, setIsDraggingImages] = useState(false);
   const [pendingImageProductId, setPendingImageProductId] = useState<string | null>(null);
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [existingImages, setExistingImages] = useState<any[]>([]);
   const [saving, setSaving] = useState(false);
   const [actionId, setActionId] = useState<string | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -72,7 +74,17 @@ export default function SellerProductsPage() {
     setSaving(true);
     try {
       let productId = pendingImageProductId;
-      if (!productId) {
+      if (editingProductId && !productId) {
+        const res = await api.products.update(editingProductId, {
+          name: form.name,
+          description: form.description,
+          price: Number(form.price),
+          categoryId: Number(form.categoryId),
+          quantity: Number(form.stock) || 0,
+          slug: form.slug || slugify(form.name),
+        } as any);
+        productId = res.data.id;
+      } else if (!productId) {
         const res = await api.products.create({
           name: form.name,
           description: form.description,
@@ -103,13 +115,18 @@ export default function SellerProductsPage() {
       }
 
       await loadProducts();
-      feedback.success(pendingImageProductId ? 'Product photos uploaded' : 'Product submitted for review');
+      feedback.success(pendingImageProductId ? 'Product photos uploaded' : editingProductId ? 'Product changes submitted for review' : 'Product submitted for review');
       setPendingImageProductId(null);
+      setEditingProductId(null);
       setSelectedImages([]);
+      setExistingImages([]);
       setShowForm(false);
       setForm({ name: '', description: '', price: '', stock: '', sku: '', categoryId: '', slug: '' });
     } catch (err) {
-      feedback.error(pendingImageProductId ? 'Could not upload photos' : 'Could not create product', err instanceof Error ? err.message : 'Please try again.');
+      feedback.error(
+        pendingImageProductId ? 'Could not upload photos' : editingProductId ? 'Could not update product' : 'Could not create product',
+        err instanceof Error ? err.message : 'Please try again.',
+      );
     } finally { setSaving(false); }
   };
 
@@ -154,17 +171,44 @@ export default function SellerProductsPage() {
     finally { setActionId(null); }
   };
 
+  const handleEdit = (product: Product) => {
+    setEditingProductId(product.id);
+    setPendingImageProductId(null);
+    setSelectedImages([]);
+    setExistingImages([]);
+    void api.seller.getProductImages(product.id).then(response => setExistingImages(response.data)).catch(() => setExistingImages([]));
+    setForm({
+      name: product.name ?? '',
+      description: product.description ?? '',
+      price: String(product.price ?? ''),
+      stock: String(product.stock ?? ''),
+      sku: product.sku ?? '',
+      categoryId: String(product.categoryId ?? ''),
+      slug: product.slug ?? slugify(product.name ?? ''),
+    });
+    setShowForm(true);
+  };
+
+  const resetForm = () => {
+    setShowForm(false);
+    setEditingProductId(null);
+    setPendingImageProductId(null);
+    setSelectedImages([]);
+    setExistingImages([]);
+    setForm({ name: '', description: '', price: '', stock: '', sku: '', categoryId: '', slug: '' });
+  };
+
   return (
     <div className="admin-content">
       <div className="admin-page-header">
         <div><h1>My Products</h1><p>Manage your product listings</p></div>
-        <button className="primary-button" onClick={() => setShowForm(v => !v)}><Plus size={16} /> Add product</button>
+        <button className="primary-button" onClick={() => { if (showForm) resetForm(); else { resetForm(); setShowForm(true); } }}><Plus size={16} /> Add product</button>
       </div>
       {categoryLoadError && <div className="auth-error" role="alert">{categoryLoadError} <button onClick={() => void loadCategories()}>Retry</button></div>}
 
       {showForm && (
         <div className="admin-card" style={{ marginBottom: 24 }}>
-          <h3>{pendingImageProductId ? 'Finish uploading product photos' : 'New product'}</h3>
+          <h3>{pendingImageProductId ? 'Finish uploading product photos' : editingProductId ? 'Edit product' : 'New product'}</h3>
           {pendingImageProductId && <p style={{ color: '#6b7280' }}>The product was created. Retry uploads to attach the remaining photos.</p>}
           <div className="form-grid">
             <div className="form-field">
@@ -200,6 +244,26 @@ export default function SellerProductsPage() {
             </div>
             <div className="form-field full">
               <label>Product photos</label>
+              {editingProductId && existingImages.length > 0 && (
+                <div style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
+                  {existingImages.map(image => {
+                    const status = String(image.status ?? 'UNDER_REVIEW');
+                    const statusLabel = status === 'VERIFIED' ? 'Approved'
+                      : status === 'REJECTED' ? 'Rejected'
+                      : 'Waiting for Admin Approval';
+                    const statusColor = status === 'VERIFIED' ? '#166534'
+                      : status === 'REJECTED' ? '#b91c1c'
+                      : '#b45309';
+                    return (
+                      <div key={image.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 8, border: '1px solid #e5e7eb', borderRadius: 6 }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={image.marketplaceUrl || image.originalUrl} alt="" style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 4 }} />
+                        <div><strong style={{ color: statusColor, fontSize: 13 }}>{statusLabel}</strong>{image.rejectionReason && <div style={{ color: '#6b7280', fontSize: 12 }}>{image.rejectionReason}</div>}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               <input
                 ref={imageInputRef}
                 type="file"
@@ -248,9 +312,9 @@ export default function SellerProductsPage() {
           </div>
           <div className="form-actions">
             <button className="primary-button" onClick={handleCreate} disabled={saving || (!pendingImageProductId && (!form.name || !form.price))}>
-              {saving ? 'Saving...' : pendingImageProductId ? 'Retry photo upload' : 'Create product'}
+              {saving ? 'Saving...' : pendingImageProductId ? 'Retry photo upload' : editingProductId ? 'Save changes' : 'Create product'}
             </button>
-            <button className="ghost-button" onClick={() => setShowForm(false)}>Cancel</button>
+            <button className="ghost-button" onClick={resetForm}>Cancel</button>
           </div>
           <p style={{ fontSize: 12, color: '#6b7280', marginTop: 12 }}>
             * Product will be submitted for admin review before appearing in the store.
@@ -297,6 +361,13 @@ export default function SellerProductsPage() {
                       <td>{formatDate(p.createdAt)}</td>
                       <td>
                         <div className="admin-row-actions">
+                          <button
+                            className="icon-action"
+                            title="Edit product"
+                            disabled={isBusy}
+                            onClick={() => handleEdit(p)}
+                            style={{ background: '#eff6ff', color: '#2563eb', border: '1px solid #bfdbfe', borderRadius: 6, padding: '4px 8px' }}
+                          ><Pencil size={14} /></button>
                           {p.isActive && p.status === 'APPROVED' && (
                             <button
                               className="icon-action reject"

@@ -36,7 +36,7 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
-      DATABASE_URL: jdbc:postgresql://postgres:5432/${DATABASE_NAME:-veltrizkart}?options=-c%20TimeZone=Asia/Kolkata
+      DATABASE_URL: ${DATABASE_URL:-jdbc:postgresql://postgres:5432/${DATABASE_NAME:-veltrizkart}?options=-c%20TimeZone=Asia/Kolkata}
       DATABASE_USERNAME: ${DATABASE_USERNAME:?Set DATABASE_USERNAME}
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD}
       SPRING_DATASOURCE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD}
@@ -55,6 +55,19 @@ services:
       CASHFREE_PAYOUT_CLIENT_SECRET: ${CASHFREE_PAYOUT_CLIENT_SECRET:-}
       CASHFREE_PAYOUT_API_URL: ${CASHFREE_PAYOUT_API_URL:-}
       GEOAPIFY_API_KEY: ${GEOAPIFY_API_KEY:-}
+      PRODUCT_IMAGE_STORAGE_PROVIDER: ${PRODUCT_IMAGE_STORAGE_PROVIDER:-local}
+      PRODUCT_IMAGE_S3_BUCKET: ${PRODUCT_IMAGE_S3_BUCKET:-}
+      PRODUCT_IMAGE_S3_REGION: ${PRODUCT_IMAGE_S3_REGION:-ap-south-1}
+      PRODUCT_IMAGE_PUBLIC_BASE_URL: ${PRODUCT_IMAGE_PUBLIC_BASE_URL:-}
+      AWS_PROFILE: ${AWS_PROFILE:-veltrizkart-s3}
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      AWS_SDK_LOAD_CONFIG: ${AWS_SDK_LOAD_CONFIG:-true}
+      AWS_CONFIG_FILE: /home/appuser/.aws/config
+      AWS_SHARED_CREDENTIALS_FILE: /home/appuser/.aws/credentials
+      HOME: /home/appuser
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
       SMTP_HOST: ${SMTP_HOST:-smtp-relay.brevo.com}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
@@ -65,7 +78,8 @@ services:
     ports:
       - "${BACKEND_PORT:-8081}:8081"
     volumes:
-      - product_images:/var/lib/veltrizkart/product-images
+      - ../../../services/backend/uploads/product-images:/var/lib/veltrizkart/product-images
+      - ${USERPROFILE}/.aws:/home/appuser/.aws:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -88,5 +102,8 @@ services:
 
 volumes:
   postgres_data:
+    name: veltrizkart_postgres_data
+    external: true
   redis_data:
-  product_images:
+    name: veltrizkart_redis_data
+    external: true

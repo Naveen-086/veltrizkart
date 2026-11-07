@@ -2,7 +2,9 @@ package com.veltrizkart.payment.service;
 
 import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
+import java.net.URI;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -53,7 +55,7 @@ public class PaymentService {
             PaymentRepository paymentRepository,
             @Value("${cashfree.app-id:}") String cashfreeAppId,
             @Value("${cashfree.secret-key:}") String cashfreeSecretKey,
-            @Value("${cashfree.api-url:https://sandbox.cashfree.com}") String cashfreeApiUrl,
+            @Value("${cashfree.api-url:}") String cashfreeApiUrl,
             @Value("${app.frontend.url:http://localhost:3000}") String frontendUrl,
             @Value("${cashfree.environment:sandbox}") String cashfreeMode,
             NotificationService notificationService,
@@ -63,9 +65,14 @@ public class PaymentService {
         this.paymentRepository = paymentRepository;
         this.cashfreeAppId = cashfreeAppId;
         this.cashfreeSecretKey = cashfreeSecretKey;
-        this.cashfreeApiUrl = cashfreeApiUrl.replaceAll("/+$", "");
+        this.cashfreeMode = cashfreeMode == null ? "" : cashfreeMode.trim().toLowerCase(Locale.ROOT);
+        if ("production".equals(this.cashfreeMode)
+                && (cashfreeAppId == null || cashfreeAppId.isBlank()
+                        || cashfreeSecretKey == null || cashfreeSecretKey.isBlank())) {
+            throw new IllegalStateException("Cashfree production app ID and secret key must be configured");
+        }
+        this.cashfreeApiUrl = resolveCashfreeApiUrl(cashfreeApiUrl, this.cashfreeMode);
         this.frontendUrl = frontendUrl.replaceAll("/+$", "");
-        this.cashfreeMode = cashfreeMode;
         this.notificationService = notificationService;
         this.eventPublisher = eventPublisher;
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
@@ -75,6 +82,30 @@ public class PaymentService {
                 .baseUrl(this.cashfreeApiUrl)
                 .requestFactory(requestFactory)
                 .build();
+    }
+
+    private static String resolveCashfreeApiUrl(String configuredApiUrl, String environment) {
+        if (!"sandbox".equals(environment) && !"production".equals(environment)) {
+            throw new IllegalArgumentException("Cashfree environment must be configured as sandbox or production");
+        }
+        String expectedHost = "production".equals(environment)
+                ? "api.cashfree.com"
+                : "sandbox.cashfree.com";
+        String apiUrl = configuredApiUrl == null || configuredApiUrl.isBlank()
+                ? "https://" + expectedHost
+                : configuredApiUrl.trim().replaceAll("/+$", "");
+        URI uri = URI.create(apiUrl);
+        if (!"https".equalsIgnoreCase(uri.getScheme())
+                || !expectedHost.equalsIgnoreCase(uri.getHost())
+                || (uri.getPort() != -1 && uri.getPort() != 443)
+                || uri.getUserInfo() != null
+                || (uri.getRawPath() != null && !uri.getRawPath().isEmpty() && !"/".equals(uri.getRawPath()))
+                || uri.getRawQuery() != null
+                || uri.getRawFragment() != null) {
+            throw new IllegalArgumentException(
+                    "Cashfree API URL must use https://" + expectedHost + " for the configured environment");
+        }
+        return apiUrl;
     }
 
     public PaymentResponse verify(String email, Long orderId, String providerOrderId) {

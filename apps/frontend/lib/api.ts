@@ -684,10 +684,6 @@ export const api = {
       const res = await fetchApi<any[]>('/api/products/admin');
       return ok((res ?? []).map(normalizeProduct));
     },
-    async addProductImage(productId: string, imageUrl: string): Promise<ApiResponse<any>> {
-      const res = await fetchApi<any>(`/api/product-images/admin/${productId}`, { method: 'POST', body: JSON.stringify({ originalUrl: imageUrl, marketplaceUrl: imageUrl }) });
-      return ok(res);
-    },
     async getProductImages(productId: string): Promise<ApiResponse<any[]>> {
       const res = await fetchApi<any[]>(`/api/product-images/admin/product/${productId}`);
       return ok(res);
@@ -799,8 +795,8 @@ export const api = {
         marketplaceUrl: image.marketplaceUrl ? resolveApiUrl(image.marketplaceUrl) : image.marketplaceUrl,
       })));
     },
-    async approveImage(id: string, marketplaceUrl: string): Promise<ApiResponse<PendingProductImage>> {
-      const res = await fetchApi<any>(`/api/product-images/admin/${id}/verify`, { method: 'POST', body: JSON.stringify({ marketplaceUrl }) });
+    async approveImage(id: string): Promise<ApiResponse<PendingProductImage>> {
+      const res = await fetchApi<any>(`/api/product-images/admin/${id}/verify`, { method: 'POST', body: JSON.stringify({}) });
       return ok(res);
     },
     async rejectImage(id: string, rejectionReason: string): Promise<ApiResponse<PendingProductImage>> {
@@ -1048,10 +1044,6 @@ export const api = {
       const res = await fetchApi<any>(`/api/orders/seller/${id}/status?status=${status}`, { method: 'PUT' });
       return ok(normalizeOrder(res));
     },
-    async addProductImage(productId: string, originalUrl: string): Promise<ApiResponse<any>> {
-      const res = await fetchApi<any>(`/api/product-images/seller/${productId}`, { method: 'POST', body: JSON.stringify({ originalUrl }) });
-      return ok(res);
-    },
     async uploadProductImage(productId: string, file: File): Promise<ApiResponse<any>> {
       const formData = new FormData();
       formData.append('file', file);
@@ -1060,6 +1052,10 @@ export const api = {
         body: formData,
       });
       return ok(res);
+    },
+    async getProductImages(productId: string): Promise<ApiResponse<any[]>> {
+      const res = await fetchApi<any[]>(`/api/product-images/seller/${productId}`);
+      return ok(res ?? []);
     },
     async getOrders(): Promise<ApiResponse<any[]>> {
       const res = await fetchApi<any[]>('/api/orders/seller');

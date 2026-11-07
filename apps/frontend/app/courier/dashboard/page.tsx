@@ -180,6 +180,12 @@ export default function CourierDashboardPage() {
       const response = await api.courier.getDeliveries();
       setDeliveries(response.data);
     } catch (requestError) {
+      try {
+        const response = await api.courier.getDeliveries();
+        setDeliveries(response.data);
+      } catch {
+        // Keep the original transition error when refreshing deliveries also fails.
+      }
       setError(requestError instanceof Error ? requestError.message : 'Could not mark order out for delivery.');
     } finally {
       setOutForDeliverySaving(null);

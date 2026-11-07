@@ -1,0 +1,46 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: IAM instance role for the VeltrizKart EC2 Docker host to access S3 product images.
+
+Parameters:
+  S3BucketName:
+    Type: String
+    Default: veltrizkart-product-images-bkt
+  InstanceProfileName:
+    Type: String
+    Default: VeltrizKartEC2InstanceProfile
+
+Resources:
+  VeltrizKartEC2Role:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: VeltrizKartEC2Role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: VeltrizKartS3ProductImages
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub "arn:aws:s3:::${S3BucketName}/product-images/*"
+
+  VeltrizKartEC2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: !Ref InstanceProfileName
+      Roles:
+        - !Ref VeltrizKartEC2Role
+
+Outputs:
+  InstanceProfileName:
+    Description: Attach this instance profile to the production EC2 Docker host
+    Value: !Ref VeltrizKartEC2InstanceProfile

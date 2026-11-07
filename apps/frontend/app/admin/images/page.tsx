@@ -30,10 +30,10 @@ export default function AdminImagesPage() {
     }
   };
 
-  const handleApprove = async (id: string, originalUrl: string) => {
+  const handleApprove = async (id: string) => {
     if (!await feedback.confirm('Approve this image for public display?', 'Approve image')) return;
     try {
-      await api.admin.approveImage(id, originalUrl);
+      await api.admin.approveImage(id);
       feedback.success('Image approved');
       loadImages();
     } catch (error) {
@@ -91,7 +91,7 @@ export default function AdminImagesPage() {
                 <span style={{ fontSize: '12px', color: '#6b7280' }}>Submitted: {formatDate(img.createdAt)}</span>
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
-                <button onClick={() => handleApprove(img.id, img.originalUrl)} style={{ flex: 1, padding: '8px', background: 'var(--fk-blue-light)', color: 'var(--fk-blue)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 500, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                <button onClick={() => handleApprove(img.id)} style={{ flex: 1, padding: '8px', background: 'var(--fk-blue-light)', color: 'var(--fk-blue)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 500, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
                   <Check size={16} /> Approve
                 </button>
                 <button onClick={() => handleReject(img.id)} style={{ flex: 1, padding: '8px', background: '#fef2f2', color: '#dc2626', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 500, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>

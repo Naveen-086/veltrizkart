@@ -18,7 +18,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
 
 import com.veltrizkart.product.entity.Product;
-import com.veltrizkart.product.image.dto.ProductImageRequest;
 import com.veltrizkart.product.image.dto.ProductImageResponse;
 import com.veltrizkart.product.image.dto.ProductImageReviewRequest;
 import com.veltrizkart.product.image.entity.ProductImage;
@@ -64,6 +63,8 @@ class ProductImageServiceTest {
                 imageStorage,
                 org.mockito.Mockito.mock(NotificationService.class)
         );
+        lenient().when(imageStorage.getAccessUrl(any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
 
         user = spy(new User());
         lenient().when(user.getId()).thenReturn(7L);
@@ -76,39 +77,6 @@ class ProductImageServiceTest {
         product = spy(new Product());
         lenient().when(product.getId()).thenReturn(21L);
         product.setSeller(seller);
-    }
-
-    @Test
-    void addCreatesImageUnderReviewForOwnedProduct() {
-        stubSellerAndProduct();
-        when(imageRepository.save(any(ProductImage.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-
-        ProductImageResponse response = service.add(
-                "seller@example.com",
-                21L,
-                new ProductImageRequest("https://example.com/original.jpg")
-        );
-
-        assertEquals(ImageStatus.UNDER_REVIEW, response.status());
-        assertEquals("https://example.com/original.jpg", response.originalUrl());
-        verify(imageRepository).save(any(ProductImage.class));
-    }
-
-    @Test
-    void addRejectsProductOwnedByAnotherSeller() {
-        stubSellerAndProduct();
-        when(productRepository.findByIdAndSellerId(21L, 11L))
-                .thenReturn(Optional.empty());
-
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> service.add(
-                        "seller@example.com",
-                        21L,
-                        new ProductImageRequest("https://example.com/original.jpg")
-                )
-        );
     }
 
     @Test
@@ -152,6 +120,17 @@ class ProductImageServiceTest {
                 IllegalArgumentException.class,
                 () -> service.reject(1L, new ProductImageReviewRequest(null, " "))
         );
+    }
+
+    @Test
+    void adminDeletionRemovesTheStoredImage() throws Exception {
+        ProductImage image = image(ImageStatus.UNDER_REVIEW);
+        when(imageRepository.findById(1L)).thenReturn(Optional.of(image));
+
+        service.deleteImageByAdmin(1L);
+
+        verify(imageStorage).delete("https://example.com/original.jpg");
+        verify(imageRepository).delete(image);
     }
 
     private void stubSellerAndProduct() {

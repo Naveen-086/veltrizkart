@@ -5,8 +5,9 @@
 **Release status: NOT READY for real customers or production payments.**
 
 This update supplements the historical audit below. Hardening changes are
-local and have not been deployed. The selected hosting plan is Railway for the
-backend and Netlify for the frontend; neither deployment has been run yet.
+local and have not been deployed. The current V1 direction is the existing AWS
+EC2 deployment path with S3 product-image storage; it remains a test topology,
+not a completed production deployment.
 
 ### Changes and checks completed
 
@@ -17,9 +18,16 @@ backend and Netlify for the frontend; neither deployment has been run yet.
   the `/products` prerender failure by adding the required Suspense boundary.
 - Added tests for production administrator bootstrap and JWT expiration
   validation.
-- `mvn -B test`: 101 tests passed against isolated PostgreSQL and Redis.
-- Production-profile Spring context startup passed using isolated services and
-  dummy test configuration.
+- `mvn -B test` with a test-only JWT secret: 112 tests passed; the first local
+  run without that test configuration failed at application-context startup.
+- After seller-only uploads, private S3 access, and approval-gating changes,
+  the full backend suite passed again: 113 tests, zero failures.
+- Frontend `npm run typecheck` passed after dependencies were restored from the
+  existing app lockfile. The backend Docker image build and AWS Compose
+  interpolation also passed.
+- A prior production-profile Spring context startup passed with dummy test
+  configuration. Startup against the newly required S3/Cashfree production
+  settings remains unverified.
 - Frontend production build, type-check, and both Docker image builds passed.
   Production-container smoke checks returned HTTP 200 for `/products` and
   `/actuator/health`.
@@ -36,12 +44,20 @@ backend and Netlify for the frontend; neither deployment has been run yet.
 - Authenticated customer, seller, admin, and courier workflows are not fully
   tested. Cashfree sandbox checkout/refund/payout and real email delivery were
   not exercised.
-- No Railway or Netlify deployment was performed. Backups, restore, rollback,
-  monitoring, load/capacity, and production credential configuration remain
+- No AWS deployment was performed. The EC2 Compose setup remains explicitly
+  test-only: PostgreSQL/Redis run on the instance, and backups, restore,
+  rollback, monitoring, capacity, and production credentials remain
   unverified.
-- Product images are still stored on the backend filesystem. Configure a
-  persistent Railway volume for the pilot, and move to object storage before
-  scaling the backend to multiple instances.
+- Product-image uploads now use S3 in the production Spring profile and local
+  disk in development. The public local static-file handler is disabled when
+  S3 storage is selected. Existing relative image URLs have not been migrated;
+  migrate their files and database URLs into S3 before enabling the production
+  profile, or those legacy images will not be served.
+- Cashfree payment and payout environment-to-host checks have unit coverage;
+  no authenticated Cashfree sandbox transaction or live credentials were
+  exercised.
+- The backend production Docker image builds, and the AWS Compose file
+  validates with deployment values supplied.
 - Review the working tree before committing. Local untracked credential-helper
   and scratch files remain excluded from deployment; do not stage them or any
   `.env` file.

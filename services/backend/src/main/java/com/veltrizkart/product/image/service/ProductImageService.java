@@ -8,7 +8,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.veltrizkart.product.entity.Product;
-import com.veltrizkart.product.image.dto.ProductImageRequest;
 import com.veltrizkart.product.image.dto.ProductImageResponse;
 import com.veltrizkart.product.image.dto.ProductImageReviewRequest;
 import com.veltrizkart.product.image.entity.ProductImage;
@@ -42,17 +41,6 @@ public class ProductImageService {
         this.userRepository = userRepository;
         this.imageStorage = imageStorage;
         this.notificationService = notificationService;
-    }
-
-    public ProductImageResponse add(String email, Long productId, ProductImageRequest request) {
-        Product product = productRepository.findByIdAndSellerId(productId, findSellerId(email))
-                .orElseThrow(() -> new IllegalArgumentException("Product not found"));
-        ProductImage image = new ProductImage();
-        image.setProduct(product);
-        image.setOriginalUrl(request.originalUrl());
-        ProductImage saved = imageRepository.save(image);
-        notificationService.imageSubmitted(saved);
-        return toResponse(saved);
     }
 
     public ProductImageResponse upload(String email, Long productId, MultipartFile file) throws IOException {
@@ -93,7 +81,11 @@ public class ProductImageService {
     public ProductImageResponse verify(Long id, ProductImageReviewRequest request) {
         ProductImage image = getImage(id);
         image.setStatus(ImageStatus.VERIFIED);
-        image.setMarketplaceUrl(request.marketplaceUrl());
+        String marketplaceUrl = request == null ? null : request.marketplaceUrl();
+        image.setMarketplaceUrl(
+                marketplaceUrl == null || marketplaceUrl.isBlank()
+                        ? image.getOriginalUrl()
+                        : marketplaceUrl.trim());
         image.setRejectionReason(null);
         ProductImage saved = imageRepository.save(image);
         notificationService.imageReviewed(saved, true, null);
@@ -112,25 +104,10 @@ public class ProductImageService {
         return toResponse(saved);
     }
 
-    public void deleteImageByAdmin(Long id) {
+    public void deleteImageByAdmin(Long id) throws IOException {
         ProductImage image = getImage(id);
+        imageStorage.delete(image.getOriginalUrl());
         imageRepository.delete(image);
-    }
-
-    /**
-     * Admin can add images directly — immediately set to VERIFIED so they
-     * appear on the product page straight away.
-     */
-    public ProductImageResponse addByAdmin(Long productId, ProductImageRequest request) {
-        Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new IllegalArgumentException("Product not found"));
-        ProductImage image = new ProductImage();
-        image.setProduct(product);
-        image.setOriginalUrl(request.originalUrl());
-        // Auto-verify: use marketplaceUrl if provided, otherwise fall back to originalUrl
-        image.setMarketplaceUrl(request.originalUrl());
-        image.setStatus(ImageStatus.VERIFIED);
-        return toResponse(imageRepository.save(image));
     }
 
     private Long findSellerId(String email) {
@@ -151,8 +128,9 @@ public class ProductImageService {
         Product product = image.getProduct();
         var seller = product.getSeller();
         return new ProductImageResponse(
-                image.getId(), product.getId(), image.getOriginalUrl(),
-                image.getMarketplaceUrl(), image.getStatus(), image.getRejectionReason(),
+                image.getId(), product.getId(), imageStorage.getAccessUrl(image.getOriginalUrl()),
+                image.getMarketplaceUrl() == null ? null : imageStorage.getAccessUrl(image.getMarketplaceUrl()),
+                image.getStatus(), image.getRejectionReason(),
                 image.getCreatedAt(), image.getUpdatedAt(), product.getName(),
                 seller.getShopName(), seller.getContactPerson(), seller.getBusinessEmail());
     }

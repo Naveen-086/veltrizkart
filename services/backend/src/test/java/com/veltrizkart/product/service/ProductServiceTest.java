@@ -3,6 +3,9 @@ package com.veltrizkart.product.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.lenient;
@@ -10,6 +13,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -25,7 +29,10 @@ import com.veltrizkart.product.dto.ProductRequest;
 import com.veltrizkart.product.dto.ProductResponse;
 import com.veltrizkart.product.entity.Product;
 import com.veltrizkart.product.entity.Product.ProductStatus;
+import com.veltrizkart.product.image.entity.ProductImage;
+import com.veltrizkart.product.image.entity.ProductImage.ImageStatus;
 import com.veltrizkart.product.repository.ProductRepository;
+import com.veltrizkart.product.image.service.ProductImageStorage;
 import com.veltrizkart.seller.entity.Seller;
 import com.veltrizkart.seller.repository.SellerRepository;
 import com.veltrizkart.user.entity.User;
@@ -53,6 +60,9 @@ class ProductServiceTest {
     @Mock
     private NotificationService notificationService;
 
+    @Mock
+    private ProductImageStorage productImageStorage;
+
     private ProductService service;
     private User sellerUser;
     private Seller seller;
@@ -66,8 +76,13 @@ class ProductServiceTest {
                 categoryRepository,
                 userRepository,
                 productImageRepository,
+                productImageStorage,
                 notificationService
         );
+        lenient().when(productImageRepository.findByProductIdAndStatusOrderByCreatedAtAsc(
+                nullable(Long.class), eq(ImageStatus.VERIFIED))).thenReturn(List.of());
+        lenient().when(productImageRepository.findByProductIdInAndStatusOrderByCreatedAtAsc(
+                anyCollection(), eq(ImageStatus.VERIFIED))).thenReturn(List.of());
 
         sellerUser = spy(new User());
         lenient().when(sellerUser.getId()).thenReturn(7L);
@@ -98,6 +113,28 @@ class ProductServiceTest {
         assertEquals(11L, response.sellerId());
         assertEquals(3L, response.categoryId());
         verify(productRepository).save(any(Product.class));
+    }
+
+    @Test
+    void retryCreateReturnsExistingProductForSameSeller() {
+        stubActiveSeller();
+        Product existing = new Product();
+        existing.setSeller(seller);
+        existing.setCategory(category);
+        existing.setName("Phone");
+        existing.setSlug("phone");
+        existing.setDescription("Phone");
+        existing.setPrice(BigDecimal.valueOf(1000));
+        existing.setQuantity(1);
+        existing.setStatus(ProductStatus.SUBMITTED_FOR_REVIEW);
+        existing.setActive(true);
+        when(productRepository.existsBySlug("phone")).thenReturn(true);
+        when(productRepository.findBySlugAndSellerId("phone", 11L))
+                .thenReturn(Optional.of(existing));
+
+        ProductResponse response = service.create("seller@example.com", request());
+
+        assertEquals(11L, response.sellerId());
     }
 
     @Test
@@ -138,6 +175,26 @@ class ProductServiceTest {
         invocationOrder.verify(category).getName();
         invocationOrder.verify(seller).getShopName();
         invocationOrder.verify(notificationService).productReviewed(product, true, null);
+    }
+
+    @Test
+    void approvedProductsRequireAtLeastOneVerifiedImage() {
+        Product withApprovedImage = product(ProductStatus.APPROVED);
+        org.springframework.test.util.ReflectionTestUtils.setField(withApprovedImage, "id", 1L);
+        withApprovedImage.setActive(true);
+        Product withoutApprovedImage = product(ProductStatus.APPROVED);
+        org.springframework.test.util.ReflectionTestUtils.setField(withoutApprovedImage, "id", 2L);
+        withoutApprovedImage.setActive(true);
+        when(productRepository.findByStatusAndActiveTrueOrderByCreatedAtDesc(ProductStatus.APPROVED))
+                .thenReturn(List.of(withApprovedImage, withoutApprovedImage));
+        ProductImage verifiedImage = new ProductImage();
+        verifiedImage.setProduct(withApprovedImage);
+        when(productImageRepository.findByProductIdInAndStatusOrderByCreatedAtAsc(
+                List.of(1L, 2L), ImageStatus.VERIFIED)).thenReturn(List.of(verifiedImage));
+
+        List<ProductResponse> visibleProducts = service.getApprovedProducts();
+
+        assertEquals(1, visibleProducts.size());
     }
 
     @Test

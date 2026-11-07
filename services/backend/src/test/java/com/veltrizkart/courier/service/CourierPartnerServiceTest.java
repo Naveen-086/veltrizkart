@@ -267,6 +267,12 @@ class CourierPartnerServiceTest {
         verify(assignmentRepository).save(assignment);
         verify(orderRepository).save(order);
         verify(notificationService).orderStatusChanged(order, "DELIVERED", "SUCCESS");
+        ArgumentCaptor<SimpleMailMessage> email = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mailSender).send(email.capture());
+        assertEquals("customer@example.com", email.getValue().getTo()[0]);
+        assertEquals("Your product has been delivered - VeltrizKart order #101",
+                email.getValue().getSubject());
+        assertTrue(email.getValue().getText().contains("successfully delivered"));
     }
 
     @Test
@@ -328,6 +334,19 @@ class CourierPartnerServiceTest {
                 .orElseThrow();
         assertNotNull(assignment.getDeliveryOtpHash());
         org.junit.jupiter.api.Assertions.assertEquals(otpHash(31L, otp), assignment.getDeliveryOtpHash());
+    }
+
+    @Test
+    void courierMarkOutForDeliveryIsIdempotentForAlreadyUpdatedAssignment() {
+        order.setStatus(Order.OrderStatus.OUT_FOR_DELIVERY);
+        assignment.setPickedUpAt(java.time.OffsetDateTime.now().minusMinutes(5));
+        assignment.setOutForDeliveryAt(java.time.OffsetDateTime.now().minusMinutes(2));
+
+        service.markOutForDelivery("courier@example.com", 31L);
+
+        verify(assignmentRepository, never()).save(any(CourierAssignment.class));
+        verify(orderRepository, never()).save(any(Order.class));
+        verify(notificationService, never()).orderStatusChanged(any(), any(), any());
     }
 
     @Test

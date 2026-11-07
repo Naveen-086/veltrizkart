@@ -45,11 +45,11 @@ class PaymentServiceTest {
     @BeforeEach
     void setUp() {
         service = new PaymentService(userRepository, orderRepository, paymentRepository,
-                "test-cashfree-secret", "test-cashfree-app-id", "https://sandbox.cashfree.com",
+                "test-cashfree-app-id", "test-cashfree-secret", "https://sandbox.cashfree.com",
                 "http://localhost:3000", "sandbox", org.mockito.Mockito.mock(NotificationService.class),
                 eventPublisher);
         user = spy(new User());
-        when(user.getId()).thenReturn(7L);
+        lenient().when(user.getId()).thenReturn(7L);
         user.setEmail("customer@example.com");
 
         Order order = spy(new Order());
@@ -91,5 +91,32 @@ class PaymentServiceTest {
                 () -> service.verify("customer@example.com", 21L, "another_order"));
 
         verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void rejectsCashfreeApiHostThatDoesNotMatchEnvironment() {
+        assertThrows(IllegalArgumentException.class, () -> new PaymentService(
+                userRepository, orderRepository, paymentRepository,
+                "test-cashfree-app-id", "test-cashfree-secret", "https://sandbox.cashfree.com",
+                "https://shop.example.com", "production",
+                org.mockito.Mockito.mock(NotificationService.class), eventPublisher));
+    }
+
+    @Test
+    void defaultsProductionCashfreeApiToProductionHost() {
+        new PaymentService(
+                userRepository, orderRepository, paymentRepository,
+                "test-cashfree-app-id", "test-cashfree-secret", "",
+                "https://shop.example.com", "production",
+                org.mockito.Mockito.mock(NotificationService.class), eventPublisher);
+    }
+
+    @Test
+    void requiresCashfreeCredentialsForProductionMode() {
+        assertThrows(IllegalStateException.class, () -> new PaymentService(
+                userRepository, orderRepository, paymentRepository,
+                "", "", "",
+                "https://shop.example.com", "production",
+                org.mockito.Mockito.mock(NotificationService.class), eventPublisher));
     }
 }
