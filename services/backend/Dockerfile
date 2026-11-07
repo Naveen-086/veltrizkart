@@ -19,7 +19,6 @@ COPY --from=build --chown=appuser:appuser /workspace/target/*.jar /app/app.jar
 
 USER appuser
 EXPOSE 8081
-VOLUME ["/var/lib/veltrizkart/product-images"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
   CMD sh -c 'curl --fail --silent "http://127.0.0.1:${PORT:-8081}/actuator/health" || exit 1'
 
