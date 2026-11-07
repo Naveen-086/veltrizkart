@@ -1,6 +1,10 @@
 [build]
 base = "apps/frontend"
 command = "npm run build"
+publish = ".next"
 
 [build.environment]
 NODE_VERSION = "24"
+
+[[plugins]]
+package = "@netlify/plugin-nextjs"
