@@ -1792,3 +1792,72 @@ h1, h2, h3, .categoryIntro strong { font-family: 'DM Sans', sans-serif; letter-s
 @media (max-width: 560px) {
   .admin-table { min-width: 620px; }
 }
+
+/* Final mobile layout guardrails for storefront and workspaces. */
+@media (max-width: 700px) {
+  .mobile-menu {
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+  }
+
+  .cart-row {
+    align-items: start;
+    gap: 8px 10px;
+    grid-template-areas:
+      "image info remove"
+      "image quantity total";
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+    padding: 16px 12px;
+  }
+  .cart-row-image {
+    grid-area: image;
+    height: 72px;
+    width: 72px;
+    padding: 4px;
+  }
+  .cart-row-info { grid-area: info; min-width: 0; overflow-wrap: anywhere; }
+  .cart-row-info h3 { overflow-wrap: anywhere; }
+  .cart-row-qty { grid-area: quantity; justify-self: start; max-width: 100%; }
+  .cart-row-total { grid-area: total; align-self: center; font-size: 14px; white-space: nowrap; }
+  .cart-row-remove { grid-area: remove; justify-self: end; }
+
+  .admin-main,
+  .admin-content { min-width: 0; width: 100%; }
+  .admin-sidebar.mobile-nav-open { max-height: 100dvh; }
+  .admin-sidebar.mobile-nav-open nav { max-height: min(60vh, 480px); }
+}
+
+@media (max-width: 560px) {
+  .product-detail { margin: 8px; padding: 12px; }
+  .product-gallery,
+  .product-detail-info { min-width: 0; }
+  .gallery-thumbs { max-width: 100%; overflow-x: auto; }
+
+  .purchase-row {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .purchase-row .quantity-selector {
+    grid-column: 1 / -1;
+    width: max-content;
+  }
+  .purchase-row .primary-button {
+    box-sizing: border-box;
+    font-size: 13px !important;
+    gap: 6px;
+    justify-content: center;
+    min-height: 48px;
+    min-width: 0;
+    padding: 10px 8px !important;
+    white-space: nowrap;
+    width: 100%;
+  }
+  .purchase-row .primary-button svg { flex: 0 0 auto; height: 16px; width: 16px; }
+
+  .cart-summary { padding: 18px 14px; }
+  .admin-page-header,
+  .seller-dashboard-page .admin-page-header { min-width: 0; width: 100%; }
+  .admin-page-header > *,
+  .seller-dashboard-page .admin-page-header > * { min-width: 0; max-width: 100%; }
+}
