@@ -7,9 +7,11 @@ import java.security.SecureRandom;
 import java.time.OffsetDateTime;
 import java.util.Base64;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.MailException;
+import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -19,8 +21,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import com.veltrizkart.auth.dto.LoginRequest;
 import com.veltrizkart.auth.dto.RegisterRequest;
@@ -70,7 +70,7 @@ public class AuthService {
         String email = request.getEmail().trim().toLowerCase();
 
         if (userRepository.existsByEmail(email)) {
-            throw new IllegalArgumentException("Email is already registered");
+            throw new EmailAlreadyRegisteredException("Email is already registered");
         }
 
         Role customerRole = roleRepository.findByName("CUSTOMER")
@@ -240,6 +240,12 @@ public class AuthService {
 
     public static class EmailVerificationRequiredException extends RuntimeException {
         public EmailVerificationRequiredException(String message) {
+            super(message);
+        }
+    }
+
+    public static class EmailAlreadyRegisteredException extends RuntimeException {
+        public EmailAlreadyRegisteredException(String message) {
             super(message);
         }
     }

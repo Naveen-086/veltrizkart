@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -34,6 +35,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.veltrizkart.auth.dto.LoginRequest;
+import com.veltrizkart.auth.dto.RegisterRequest;
 import com.veltrizkart.security.JwtService;
 import com.veltrizkart.user.entity.Role;
 import com.veltrizkart.user.entity.User;
@@ -67,6 +69,17 @@ class AuthServiceTest {
     void setUp() {
         authService = new AuthService(userRepository, roleRepository, passwordEncoder,
                 authenticationManager, jwtService, mailSender, "https://shop.example", "no-reply@shop.example");
+    }
+
+    @Test
+    void duplicateRegistrationDoesNotSaveAnotherUser() {
+        RegisterRequest request = new RegisterRequest();
+        request.setEmail("existing@example.com");
+        when(userRepository.existsByEmail("existing@example.com")).thenReturn(true);
+
+        assertThrows(AuthService.EmailAlreadyRegisteredException.class, () -> authService.register(request));
+
+        verify(userRepository, never()).save(any(User.class));
     }
 
     @Test

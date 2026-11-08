@@ -7,8 +7,8 @@ import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.mail.MailException;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -94,6 +94,13 @@ public ResponseEntity<?> login(
                 .body(Map.of("error", "Unauthorized", "message", exception.getMessage()));
     }
 
+        @org.springframework.web.bind.annotation.ExceptionHandler(AuthService.EmailAlreadyRegisteredException.class)
+        public ResponseEntity<Map<String, String>> handleEmailAlreadyRegistered(
+                        AuthService.EmailAlreadyRegisteredException exception) {
+                return ResponseEntity.status(HttpStatus.CONFLICT)
+                                .body(Map.of("error", "Conflict", "message", exception.getMessage()));
+        }
+
     @org.springframework.web.bind.annotation.ExceptionHandler(AuthService.EmailVerificationRequiredException.class)
     public ResponseEntity<Map<String, String>> handleEmailVerificationRequired(
             AuthService.EmailVerificationRequiredException exception) {
@@ -143,4 +150,4 @@ public ResponseEntity<?> login(
                 .findFirst()
                 .orElse("CUSTOMER");
     }
-}
+}
