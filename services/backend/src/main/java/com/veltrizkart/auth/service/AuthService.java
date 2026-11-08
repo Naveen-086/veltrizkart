@@ -11,8 +11,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -39,7 +37,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
-    private final JavaMailSender mailSender;
+    private final BrevoTransactionalEmailSender activationEmailSender;
     private final String frontendUrl;
     private final String mailFrom;
     private final SecureRandom secureRandom = new SecureRandom();
@@ -50,7 +48,7 @@ public class AuthService {
         PasswordEncoder passwordEncoder,
         AuthenticationManager authenticationManager,
         JwtService jwtService,
-        JavaMailSender mailSender,
+        BrevoTransactionalEmailSender activationEmailSender,
         @Value("${app.frontend.url:http://localhost:3000}") String frontendUrl,
         @Value("${app.mail.from:}") String mailFrom) {
 
@@ -59,7 +57,7 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
         this.jwtService = jwtService;
-        this.mailSender = mailSender;
+        this.activationEmailSender = activationEmailSender;
         this.frontendUrl = frontendUrl;
         this.mailFrom = mailFrom;
     }
@@ -194,25 +192,19 @@ public class AuthService {
         user.setEmailVerificationExpiresAt(OffsetDateTime.now().plusHours(24));
         userRepository.save(user);
 
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(from);
-        message.setTo(user.getEmail());
-        message.setSubject("Activate your VeltrizKart account");
-        message.setText("Hello " + user.getFirstName() + ",\n\n"
+        String text = "Hello " + user.getFirstName() + ",\n\n"
                 + "Activate your account using this link (valid for 24 hours):\n"
                 + frontendUrl + "/activate?token=" + token
-                + "\n\nIf you did not try to sign in, you can ignore this email.");
-        mailSender.send(message);
+            + "\n\nIf you did not try to sign in, you can ignore this email.";
+        activationEmailSender.send(from, user.getEmail(), user.getFirstName(),
+            "Activate your VeltrizKart account", text);
     }
 
     private void sendActivationSuccessEmail(User user) {
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(requireMailFrom());
-        message.setTo(user.getEmail());
-        message.setSubject("Your VeltrizKart account is activated");
-        message.setText("Hello " + user.getFirstName() + ",\n\n"
+        activationEmailSender.send(requireMailFrom(), user.getEmail(), user.getFirstName(),
+            "Your VeltrizKart account is activated",
+            "Hello " + user.getFirstName() + ",\n\n"
                 + "Your VeltrizKart account has been successfully activated. You can now sign in.");
-        mailSender.send(message);
     }
 
     private String requireMailFrom() {

@@ -1,15 +1,5 @@
 package com.veltrizkart.auth.service;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -19,16 +9,25 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import org.mockito.Mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -61,14 +60,15 @@ class AuthServiceTest {
     private JwtService jwtService;
 
     @Mock
-    private JavaMailSender mailSender;
+    private BrevoTransactionalEmailSender activationEmailSender;
 
     private AuthService authService;
 
     @BeforeEach
     void setUp() {
         authService = new AuthService(userRepository, roleRepository, passwordEncoder,
-                authenticationManager, jwtService, mailSender, "https://shop.example", "no-reply@shop.example");
+            authenticationManager, jwtService, activationEmailSender,
+            "https://shop.example", "no-reply@shop.example");
     }
 
     @Test
@@ -95,9 +95,10 @@ class AuthServiceTest {
 
         assertThrows(AuthService.EmailVerificationRequiredException.class, () -> authService.login(request));
 
-        ArgumentCaptor<SimpleMailMessage> mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
-        verify(mailSender).send(mail.capture());
-        String text = mail.getValue().getText();
+        ArgumentCaptor<String> messageBody = ArgumentCaptor.forClass(String.class);
+        verify(activationEmailSender).send(anyString(), eq(user.getEmail()), eq(user.getFirstName()),
+            eq("Activate your VeltrizKart account"), messageBody.capture());
+        String text = messageBody.getValue();
         Matcher tokenMatcher = Pattern.compile("/activate\\?token=([^\\s]+)").matcher(text);
         assertTrue(tokenMatcher.find());
         assertEquals(hashToken(tokenMatcher.group(1)), user.getEmailVerificationTokenHash());
@@ -123,9 +124,10 @@ class AuthServiceTest {
 
         assertThrows(AuthService.EmailVerificationRequiredException.class, () -> authService.login(request));
 
-        ArgumentCaptor<SimpleMailMessage> mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
-        verify(mailSender).send(mail.capture());
-        assertTrue(mail.getValue().getText().contains("/activate?token="));
+        ArgumentCaptor<String> messageBody = ArgumentCaptor.forClass(String.class);
+        verify(activationEmailSender).send(anyString(), eq(user.getEmail()), eq(user.getFirstName()),
+            eq("Activate your VeltrizKart account"), messageBody.capture());
+        assertTrue(messageBody.getValue().contains("/activate?token="));
     }
 
     @Test
@@ -176,9 +178,10 @@ class AuthServiceTest {
 
         authService.resendCourierActivation(" Courier@Example.com ");
 
-        ArgumentCaptor<SimpleMailMessage> mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
-        verify(mailSender).send(mail.capture());
-        assertTrue(mail.getValue().getText().contains("/activate?token="));
+        ArgumentCaptor<String> messageBody = ArgumentCaptor.forClass(String.class);
+        verify(activationEmailSender).send(anyString(), eq(user.getEmail()), eq(user.getFirstName()),
+            eq("Activate your VeltrizKart account"), messageBody.capture());
+        assertTrue(messageBody.getValue().contains("/activate?token="));
     }
 
     @Test
@@ -194,10 +197,11 @@ class AuthServiceTest {
         assertTrue(user.isEmailVerified());
         assertNull(user.getEmailVerificationTokenHash());
         assertNull(user.getEmailVerificationExpiresAt());
-        ArgumentCaptor<SimpleMailMessage> mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
-        verify(mailSender).send(mail.capture());
-        assertEquals("Your VeltrizKart account is activated", mail.getValue().getSubject());
-        assertEquals(user.getEmail(), mail.getValue().getTo()[0]);
+        verify(activationEmailSender).send(
+            "no-reply@shop.example", user.getEmail(), user.getFirstName(),
+            "Your VeltrizKart account is activated",
+            "Hello " + user.getFirstName() + ",\n\n"
+                + "Your VeltrizKart account has been successfully activated. You can now sign in.");
     }
 
     @Test
@@ -213,7 +217,7 @@ class AuthServiceTest {
 
         assertFalse(user.isEmailVerified());
         assertEquals(hashToken(token), user.getEmailVerificationTokenHash());
-        org.mockito.Mockito.verifyNoInteractions(mailSender);
+        org.mockito.Mockito.verifyNoInteractions(activationEmailSender);
     }
 
     @Test
@@ -223,7 +227,7 @@ class AuthServiceTest {
         assertThrows(AuthService.InvalidActivationTokenException.class,
                 () -> authService.activateAccount("unknown-token"));
 
-        org.mockito.Mockito.verifyNoInteractions(mailSender);
+        org.mockito.Mockito.verifyNoInteractions(activationEmailSender);
     }
 
     private static User customerUser(boolean emailVerified) {

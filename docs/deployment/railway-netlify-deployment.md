@@ -56,6 +56,9 @@ PostgreSQL or Redis service, rather than copying credentials.
 | `JWT_SECRET` | A unique random secret of at least 64 bytes; generate and enter it in Railway |
 | `FRONTEND_URL` | The Netlify production site origin, such as `https://your-site.netlify.app` |
 | `CORS_ALLOWED_ORIGINS` | The same Netlify production site origin, no trailing slash |
+| `BREVO_API_KEY` | Brevo API key for activation emails over HTTPS; do not use the SMTP key |
+| `SMTP_FROM` | Verified sender email address in Brevo |
+| `SMTP_FROM_NAME` | Optional sender display name; defaults to `VeltrizKart` |
 | `PRODUCT_IMAGE_STORAGE_DIR` | `/var/lib/veltrizkart/product-images` |
 | `INITIAL_ADMIN_EMAIL` | Your administrator email, for first startup only |
 | `INITIAL_ADMIN_PASSWORD` | Unique password, 16-72 UTF-8 bytes, for first startup only |
@@ -69,7 +72,10 @@ references in the dashboard. If Railway displays different Redis variable
 names, use the corresponding host, port, username, and password variables.
 
 Add Cashfree sandbox credentials only if you are testing checkout or payouts.
-Add SMTP and Geoapify variables only if those integrations are being tested.
+Customer activation emails use Brevo's HTTPS API, so set `BREVO_API_KEY` and a
+verified `SMTP_FROM` sender. Railway Free, Trial, and Hobby plans block outbound
+SMTP; other mail flows that still use SMTP require a Railway plan that permits it.
+Add Geoapify variables only if that integration is being tested.
 Never put credentials in `NEXT_PUBLIC_*` variables, source files, or Git.
 
 Deploy the backend and wait for `/actuator/health` to pass before proceeding.
