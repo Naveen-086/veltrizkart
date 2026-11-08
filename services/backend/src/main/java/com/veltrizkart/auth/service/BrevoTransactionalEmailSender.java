@@ -3,6 +3,7 @@ package com.veltrizkart.auth.service;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.mail.MailSendException;
@@ -21,11 +22,15 @@ public class BrevoTransactionalEmailSender {
     private final String apiKey;
     private final String senderName;
 
+    @Autowired
     public BrevoTransactionalEmailSender(
-            RestClient.Builder restClientBuilder,
             @Value("${brevo.api-key:}") String apiKey,
             @Value("${app.mail.sender-name:VeltrizKart}") String senderName) {
-        this.restClient = restClientBuilder.build();
+        this(RestClient.create(), apiKey, senderName);
+    }
+
+    BrevoTransactionalEmailSender(RestClient restClient, String apiKey, String senderName) {
+        this.restClient = restClient;
         this.apiKey = apiKey;
         this.senderName = senderName;
     }

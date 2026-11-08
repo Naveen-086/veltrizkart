@@ -23,7 +23,7 @@ class BrevoTransactionalEmailSenderTest {
     void setUp() {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
-        sender = new BrevoTransactionalEmailSender(builder, "test-api-key", "VeltrizKart");
+        sender = new BrevoTransactionalEmailSender(builder.build(), "test-api-key", "VeltrizKart");
     }
 
     @Test
@@ -51,7 +51,7 @@ class BrevoTransactionalEmailSenderTest {
     @Test
     void rejectsSendWhenBrevoApiKeyIsMissing() {
         BrevoTransactionalEmailSender unconfiguredSender =
-                new BrevoTransactionalEmailSender(RestClient.builder(), "", "VeltrizKart");
+                new BrevoTransactionalEmailSender(RestClient.create(), "", "VeltrizKart");
 
         assertThrows(MailSendException.class, () -> unconfiguredSender.send(
                 "verified@example.com", "customer@example.com", "Customer", "Subject", "Body"));
