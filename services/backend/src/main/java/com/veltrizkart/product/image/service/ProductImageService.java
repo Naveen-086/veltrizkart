@@ -78,6 +78,12 @@ public class ProductImageService {
                 .stream().map(this::toResponse).toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<ProductImageResponse> getForAdmin(Long productId) {
+        return imageRepository.findByProductIdOrderByCreatedAtAsc(productId)
+                .stream().map(this::toResponse).toList();
+    }
+
     public ProductImageResponse verify(Long id, ProductImageReviewRequest request) {
         ProductImage image = getImage(id);
         image.setStatus(ImageStatus.VERIFIED);

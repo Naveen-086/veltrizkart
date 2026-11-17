@@ -3,8 +3,9 @@
 import Link from 'next/link';
 import { Heart, ArrowRight, Package, Star, BadgeCheck } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
-import { useAppDispatch } from '@/store/hooks';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { addToCart } from '@/store/appSlice';
+import { getWishlistStorageKey, moveLegacyStorageToGuest } from '@/lib/personal-storage';
 import type { Product } from '@/types';
 import { formatPrice } from '@/lib/format';
 import { useAppFeedback } from '@/lib/app-feedback';
@@ -12,15 +13,23 @@ import { useAppFeedback } from '@/lib/app-feedback';
 export function ProductCard({ product }: { product: Product }) {
   const [liked, setLiked] = useState(false);
   const dispatch = useAppDispatch();
+  const userId = useAppSelector((state) => state.app.auth.user?.id ?? null);
+  const isSessionRestored = useAppSelector((state) => state.app.auth.isSessionRestored);
   const feedback = useAppFeedback();
   const wishlistReadErrorReported = useRef(false);
+  const wishlistStorageKey = getWishlistStorageKey(userId);
   const primaryImage = product.images?.find((i) => i.isPrimary) ?? product.images?.[0];
   const discount = product.compareAtPrice ? Math.round(((product.compareAtPrice - product.price) / product.compareAtPrice) * 100) : 0;
   const stock = product.stock ?? 0;
 
   useEffect(() => {
+    setLiked(false);
+    if (!isSessionRestored) return;
+
     try {
-      const saved = localStorage.getItem('veltrizkart_wishlist');
+      if (!userId && localStorage.getItem('token')) return;
+      if (!userId) moveLegacyStorageToGuest('veltrizkart_wishlist', wishlistStorageKey);
+      const saved = localStorage.getItem(wishlistStorageKey);
       if (saved) {
         const wishlist: unknown = JSON.parse(saved);
         if (!Array.isArray(wishlist) || !wishlist.every((id) => typeof id === 'string')) {
@@ -37,13 +46,16 @@ export function ProductCard({ product }: { product: Product }) {
         );
       }
     }
-  }, [feedback, product.id]);
+  }, [feedback, isSessionRestored, product.id, userId, wishlistStorageKey]);
 
   const handleLike = (e: React.MouseEvent) => {
     e.preventDefault();
+    if (!isSessionRestored) return;
     const newLiked = !liked;
     try {
-      const saved = localStorage.getItem('veltrizkart_wishlist');
+      if (!userId && localStorage.getItem('token')) return;
+      if (!userId) moveLegacyStorageToGuest('veltrizkart_wishlist', wishlistStorageKey);
+      const saved = localStorage.getItem(wishlistStorageKey);
       const parsed: unknown = saved ? JSON.parse(saved) : [];
       if (!Array.isArray(parsed) || !parsed.every((id) => typeof id === 'string')) {
         throw new Error('Saved wishlist data is invalid.');
@@ -54,7 +66,7 @@ export function ProductCard({ product }: { product: Product }) {
       } else if (!newLiked) {
         arr = arr.filter(id => id !== product.id);
       }
-      localStorage.setItem('veltrizkart_wishlist', JSON.stringify(arr));
+      localStorage.setItem(wishlistStorageKey, JSON.stringify(arr));
       setLiked(newLiked);
       window.dispatchEvent(new Event('wishlist_updated'));
     } catch (error) {
@@ -96,7 +108,7 @@ export function ProductCard({ product }: { product: Product }) {
         {discount > 0 && <span className="product-badge">{discount}% off</span>}
         {stock <= 5 && stock > 0 && <span className="product-badge low-stock">Low stock</span>}
         {stock === 0 && <span className="product-badge sold-out">Sold out</span>}
-        <button className={`heart-button ${liked ? 'liked' : ''}`} onClick={handleLike} aria-label="Add to wishlist">
+        <button className={`heart-button ${liked ? 'liked' : ''}`} onClick={handleLike} aria-label="Add to wishlist" disabled={!isSessionRestored}>
           <Heart size={16} fill={liked ? 'currentColor' : 'none'} />
         </button>
         <button

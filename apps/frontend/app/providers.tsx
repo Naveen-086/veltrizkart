@@ -6,13 +6,14 @@ import { useEffect } from 'react';
 import { api } from '@/lib/api';
 import { setUser, sessionRestored, logout, restoreCart } from '@/store/appSlice';
 import { AppFeedbackProvider } from '@/lib/app-feedback';
+import { getCartStorageKey, moveLegacyStorageToGuest } from '@/lib/personal-storage';
 import type { CartItem } from '@/types';
 
-const CART_STORAGE_KEY = 'veltrizkart-cart';
+const LEGACY_CART_STORAGE_KEY = 'veltrizkart-cart';
 
-const clearSavedCart = () => {
+const clearSavedCart = (storageKey: string) => {
   try {
-    localStorage.removeItem(CART_STORAGE_KEY);
+    localStorage.removeItem(storageKey);
   } catch (error) {
     console.error('Could not clear the saved cart.', error);
   }
@@ -42,31 +43,69 @@ const isCartItem = (value: unknown): value is CartItem => {
 
 function CartPersistence() {
   useEffect(() => {
-    let items: CartItem[] = [];
-    try {
-      const savedCart = localStorage.getItem(CART_STORAGE_KEY);
-      if (savedCart) {
-        const parsed: unknown = JSON.parse(savedCart);
-        if (Array.isArray(parsed) && parsed.every(isCartItem)) {
-          items = parsed;
-        } else {
-          console.warn('Saved cart data is invalid and has been cleared.');
-          clearSavedCart();
-        }
-      }
-    } catch (error) {
-      console.error('Could not restore the saved cart.', error);
-      clearSavedCart();
-    }
+    let activeStorageKey: string | null = null;
+    let restoringCart = false;
 
-    store.dispatch(restoreCart(items));
-    return store.subscribe(() => {
+    const resolveStorageKey = () => {
+      const { auth } = store.getState().app;
+      if (!auth.isSessionRestored) return null;
+
       try {
-        localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(store.getState().app.cart.items));
+        if (!auth.user && localStorage.getItem('token')) return null;
+      } catch (error) {
+        console.error('Could not determine the cart owner.', error);
+        return null;
+      }
+
+      return getCartStorageKey(auth.user?.id ?? null);
+    };
+
+    const syncCartStorage = () => {
+      if (restoringCart) return;
+      const storageKey = resolveStorageKey();
+      if (!storageKey) {
+        activeStorageKey = null;
+        return;
+      }
+
+      if (storageKey !== activeStorageKey) {
+        activeStorageKey = storageKey;
+        let items: CartItem[] = [];
+        try {
+          if (storageKey === getCartStorageKey(null)) {
+            moveLegacyStorageToGuest(LEGACY_CART_STORAGE_KEY, storageKey);
+          }
+          const savedCart = localStorage.getItem(storageKey);
+          if (savedCart) {
+            const parsed: unknown = JSON.parse(savedCart);
+            if (Array.isArray(parsed) && parsed.every(isCartItem)) {
+              items = parsed;
+            } else {
+              console.warn('Saved cart data is invalid and has been cleared.');
+              clearSavedCart(storageKey);
+            }
+          }
+        } catch (error) {
+          console.error('Could not restore the saved cart.', error);
+          clearSavedCart(storageKey);
+        }
+
+        restoringCart = true;
+        store.dispatch(restoreCart(items));
+        restoringCart = false;
+        return;
+      }
+
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(store.getState().app.cart.items));
       } catch (error) {
         console.error('Could not save the cart in this browser.', error);
       }
-    });
+    };
+
+    const unsubscribe = store.subscribe(syncCartStorage);
+    syncCartStorage();
+    return unsubscribe;
   }, []);
 
   return null;

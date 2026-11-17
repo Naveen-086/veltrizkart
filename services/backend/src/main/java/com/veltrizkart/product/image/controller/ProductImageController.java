@@ -50,6 +50,12 @@ public class ProductImageController {
         return ResponseEntity.ok(imageService.getPending());
     }
 
+    @GetMapping("/admin/product/{productId}")
+    public ResponseEntity<List<ProductImageResponse>> getByProductForAdmin(
+            @PathVariable Long productId) {
+        return ResponseEntity.ok(imageService.getForAdmin(productId));
+    }
+
     @PostMapping("/admin/{id}/verify")
     public ResponseEntity<ProductImageResponse> verify(
             @PathVariable Long id,

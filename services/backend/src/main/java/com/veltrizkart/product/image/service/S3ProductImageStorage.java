@@ -72,7 +72,7 @@ public class S3ProductImageStorage implements ProductImageStorage {
                             .build(),
                     RequestBody.fromBytes(image.content()));
         } catch (SdkException exception) {
-            throw new IOException("Could not upload the delivery photo to S3.", exception);
+            throw new IOException("Could not upload the product image to S3.", exception);
         }
         return publicBaseUrl + "/" + key;
     }

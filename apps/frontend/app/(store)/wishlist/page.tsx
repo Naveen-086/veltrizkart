@@ -6,47 +6,72 @@ import { Heart } from 'lucide-react';
 import { api } from '@/lib/api';
 import type { Product } from '@/types';
 import { ProductCard } from '@/components/product/product-card';
+import { useAppSelector } from '@/store/hooks';
+import { getWishlistStorageKey, moveLegacyStorageToGuest } from '@/lib/personal-storage';
 
 export default function WishlistPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [reloadCount, setReloadCount] = useState(0);
+  const userId = useAppSelector((state) => state.app.auth.user?.id ?? null);
+  const isSessionRestored = useAppSelector((state) => state.app.auth.isSessionRestored);
+  const wishlistStorageKey = getWishlistStorageKey(userId);
 
-  const loadWishlist = () => {
-    setLoading(true);
-    setError('');
+  useEffect(() => {
+    if (!isSessionRestored) return;
+
+    const handleUpdate = () => setReloadCount((current) => current + 1);
+    window.addEventListener('wishlist_updated', handleUpdate);
+
+    let hasUnresolvedToken = false;
     try {
-      const saved = localStorage.getItem('veltrizkart_wishlist');
-      const likedIds: string[] = saved ? JSON.parse(saved) : [];
+      hasUnresolvedToken = !userId && Boolean(localStorage.getItem('token'));
+      if (hasUnresolvedToken) {
+        setProducts([]);
+        setLoading(false);
+        return () => window.removeEventListener('wishlist_updated', handleUpdate);
+      }
+      if (!userId) moveLegacyStorageToGuest('veltrizkart_wishlist', wishlistStorageKey);
+    } catch {
+      setError('Your saved wishlist could not be read. Try refreshing the page.');
+      setLoading(false);
+      return () => window.removeEventListener('wishlist_updated', handleUpdate);
+    }
 
-      if (likedIds.length > 0) {
+    const loadWishlist = () => {
+      setLoading(true);
+      setError('');
+      try {
+        const saved = localStorage.getItem(wishlistStorageKey);
+        const likedIds: unknown = saved ? JSON.parse(saved) : [];
+        if (!Array.isArray(likedIds) || !likedIds.every((id) => typeof id === 'string')) {
+          throw new Error('Saved wishlist data is invalid.');
+        }
+
+        if (likedIds.length === 0) {
+          setProducts([]);
+          setLoading(false);
+          return;
+        }
+
         api.products.list().then(res => {
-          setProducts(res.content.filter(p => likedIds.includes(p.id)));
+          setProducts(res.content.filter(product => likedIds.includes(product.id)));
           setLoading(false);
         }).catch((requestError: unknown) => {
           setError(requestError instanceof Error ? requestError.message : 'Could not load your wishlist.');
           setLoading(false);
         });
-      } else {
-        setProducts([]);
+      } catch {
+        setError('Your saved wishlist could not be read. Try refreshing the page.');
         setLoading(false);
       }
-    } catch {
-      setError('Your saved wishlist could not be read. Try refreshing the page.');
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadWishlist();
-
-    const handleUpdate = () => {
-      loadWishlist();
     };
 
-    window.addEventListener('wishlist_updated', handleUpdate);
+    loadWishlist();
+
     return () => window.removeEventListener('wishlist_updated', handleUpdate);
-  }, []);
+  }, [isSessionRestored, reloadCount, userId, wishlistStorageKey]);
 
   return (
     <section className="section" style={{ minHeight: '60vh' }}>
@@ -61,7 +86,7 @@ export default function WishlistPage() {
       ) : error ? (
         <div className="empty-state">
           <p>{error}</p>
-          <button className="primary-button" onClick={loadWishlist}>Try again</button>
+          <button className="primary-button" onClick={() => setReloadCount((current) => current + 1)}>Try again</button>
         </div>
       ) : products.length === 0 ? (
         <div className="empty-state">
